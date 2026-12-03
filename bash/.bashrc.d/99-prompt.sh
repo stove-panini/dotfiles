@@ -222,8 +222,8 @@ __ps1_git() {
         result="${head}"
     fi
 
-    (( ahead == 0 )) || result+="↑$ahead"
-    (( behind == 0 )) || result+="↓$behind"
+    (( ahead == 0 )) || result+=" ↑$ahead"
+    (( behind == 0 )) || result+=" ↓$behind"
     [[ $dirty == false ]] || result+="*"
 
     __ps1_print "[${result}]" "$style" "$space"
