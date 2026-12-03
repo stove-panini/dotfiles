@@ -45,8 +45,12 @@ declare -A __SGR=(
     [bright_white]=97
 )
 
+# The modules append to __PS1_OUT; PS1 only expands this variable. Text must
+# never be put into PS1 itself: a branch or directory named '$(cmd)' would run.
+__PS1_OUT=''
+
 __ps1_sgr() {
-    # Returns an escape code for formatting text.
+    # append the escape code for the styles to __PS1_OUT
     local -a params=()
     local arg
 
@@ -55,22 +59,23 @@ __ps1_sgr() {
         params+=("${__SGR[$arg]}")
     done
 
-    # Octal escapes must be used for brackets when dynamically evaluatng a
-    # function call in PS1. (e.g. '\001' instead of '\[')
+    # Readline needs \001 and \002 around zero-width text (what '\[' and '\]'
+    # mean in a PS1 literal).
     local IFS=';'
-    printf '\001\033[%sm\002' "${params[*]}"
+    __PS1_OUT+=$'\001\033['"${params[*]}"$'m\002'
 }
 
 __ps1_print() {
+    # append styled text to __PS1_OUT
     local text=$1
     local style=$2
     local space=$3
 
     # shellcheck disable=SC2086
     __ps1_sgr $style
-    printf "%s" "$text"
+    __PS1_OUT+=$text
     __ps1_sgr reset
-    [[ $space == false ]] || printf " "
+    [[ $space == false ]] || __PS1_OUT+=" "
 }
 
 # Prompt modules
@@ -90,18 +95,22 @@ __ps1_user() {
     # Prints the current user
 
     local style=${PROMPT_CONFIG[user_style]:-bright_blue}
-    local space=${PROMPT_CONFIG[user_space]:-false}
+    # The host follows the user only over SSH, so only then is there no gap
+    local space=${PROMPT_CONFIG[user_space]:-true}
+    [[ -z $SSH_CONNECTION || -n ${PROMPT_CONFIG[user_space]} ]] || space=false
 
-    __ps1_print "$USER" "$style" "$space"
+    __ps1_print "$__PS1_USER" "$style" "$space"
 }
 
 __ps1_host() {
-    # Prints the hostname with a leading "@"
+    # Prints the hostname with a leading "@". Only shown over SSH.
+
+    [[ -n $SSH_CONNECTION ]] || return
 
     local style=${PROMPT_CONFIG[host_style]:-blue}
     local space=${PROMPT_CONFIG[host_space]:-true}
 
-    __ps1_print "@${HOSTNAME%%.*}" "$style" "$space"
+    __ps1_print "@$__PS1_HOST" "$style" "$space"
 }
 
 __ps1_path() {
@@ -110,7 +119,7 @@ __ps1_path() {
     local style=${PROMPT_CONFIG[path_style]:-white}
     local space=${PROMPT_CONFIG[path_space]:-true}
     local limit=${PROMPT_CONFIG[path_limit]:-40}
-    local result dirparts d i last reserve=40
+    local result dirparts d abbr i last reserve=40
 
     # Substitute $HOME with ~, but only on a path boundary
     if [[ $PWD == "$HOME" || $PWD == "$HOME"/* ]]; then
@@ -140,7 +149,9 @@ __ps1_path() {
     for (( i = 0; i < last; i++ )); do
         (( ${#result} > limit )) || break
         d=${dirparts[i]}
-        result=${result/"$d"/"${d:0:1}"}
+        abbr=${d:0:1}
+        [[ $d != .?* ]] || abbr=${d:0:2}  # keep the letter after a dot
+        result=${result/"$d"/"$abbr"}
     done
 
     __ps1_print "[${result}]" "$style" "$space"
@@ -161,9 +172,12 @@ __ps1_time() {
 
     local style=${PROMPT_CONFIG[time_style]:-white}
     local space=${PROMPT_CONFIG[time_space]:-true}
-    local format=${PROMPT_CONFIG[time_format]:-"+%R"}
+    local format=${PROMPT_CONFIG[time_format]:-"%R"}
+    local now
 
-    __ps1_print "[$(date "$format")]" "$style" "$space"
+    # strftime format via the printf builtin
+    printf -v now "%(${format})T" -1
+    __ps1_print "[$now]" "$style" "$space"
 }
 
 __ps1_git() {
@@ -172,21 +186,25 @@ __ps1_git() {
     local style=${PROMPT_CONFIG[git_style]:-yellow}
     local space=${PROMPT_CONFIG[git_space]:-true}
 
-    # Ensure git is available
-    type git &>/dev/null || return
-
-    # Prints the branch (or "(detached)"), the commit, and whether the worktree
-    # is dirty. It also fails outside a repo, which is our repo check.
+    # Prints the branch (or "(detached)"), the commit, the ahead/behind counts,
+    # and whether the worktree is dirty. It also fails outside a repo (or
+    # without git), which is our repo check. Optional locks are off so the
+    # prompt never blocks a concurrent git command on the index.
     local out
-    out=$(git status --porcelain=v2 --branch 2>/dev/null) || return
+    out=$(GIT_OPTIONAL_LOCKS=0 git status --porcelain=v2 --branch 2>/dev/null) || return
 
     # Parse porcelain output. Any lines not starting with '#' indicate changed
     # files that have not yet been committed.
-    local line head oid dirty=false
+    local line head oid ahead=0 behind=0 dirty=false
     while IFS= read -r line; do
         case $line in
             '# branch.oid '*) oid=${line#'# branch.oid '} ;;
             '# branch.head '*) head=${line#'# branch.head '} ;;
+            '# branch.ab '*)  # "+1 -2": only present with an upstream
+                line=${line#'# branch.ab +'}
+                ahead=${line%% -*}
+                behind=${line##* -}
+                ;;
             '#'*) ;;
             *) dirty=true; break ;;
         esac
@@ -204,6 +222,8 @@ __ps1_git() {
         result="${head}"
     fi
 
+    (( ahead == 0 )) || result+="↑$ahead"
+    (( behind == 0 )) || result+="↓$behind"
     [[ $dirty == false ]] || result+="*"
 
     __ps1_print "[${result}]" "$style" "$space"
@@ -233,36 +253,38 @@ _set_ec() {
 }
 
 _set_ps1() {
-    local i
+    # _set_ps1: run the configured modules in order and collect their output
+    local i line prev_line=0
 
-    unset PS1
+    __PS1_OUT=''
 
     # I imagine 3 lines are all you'll ever need...
-    for i in {0..30}; do
+    for i in {0..29}; do
         # Ensure position has a module defined
         [[ -n ${PROMPT_CONFIG[$i]} ]] || continue
 
-        # New line every 10 modules
-        if [[ $i != 0 && $(( i % 10 )) == 0 ]]; then
-            PS1+='\n'
+        # New line when a module sits on a later line than the previous one
+        line=$(( i / 10 ))
+        if (( line > prev_line )); then
+            __PS1_OUT+=$'\n'
+            prev_line=$line
         fi
 
-        # Add function call to PS1 but don't interpolate it yet!
-        # shellcheck disable=SC2016
-        PS1+=$(printf '$(__ps1_%s)' "${PROMPT_CONFIG[$i]}")
+        "__ps1_${PROMPT_CONFIG[$i]}"
 
         # If we're at the icon module, stop
         [[ ! ${PROMPT_CONFIG[$i]} == icon ]] || break
     done
 }
 
-if [[ -z $PROMPT_COMMAND ]]; then
-    PROMPT_COMMAND=(_set_ec)
-fi
+# User and host never change in a session
+__PS1_USER=$USER
+__PS1_HOST=${HOSTNAME%%.*}
 
-# Preserve existing PROMPT_COMMAND
+# Preserve existing PROMPT_COMMAND. _set_ec must run first, then _set_ps1.
 if [[ ${PROMPT_COMMAND[0]} != _set_ec ]]; then
-    PROMPT_COMMAND=(_set_ec "${PROMPT_COMMAND[@]}")
+    PROMPT_COMMAND=(_set_ec _set_ps1 "${PROMPT_COMMAND[@]}")
 fi
 
-_set_ps1
+# shellcheck disable=SC2016
+PS1='${__PS1_OUT}'
