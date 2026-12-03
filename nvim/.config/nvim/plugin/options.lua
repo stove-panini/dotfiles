@@ -33,8 +33,8 @@ Opt.sidescrolloff = 2
 -- Show "@@@" for a partly displayed last line
 Opt.display:append("truncate")
 
--- Highlight $() and other modern syntax in sh files
-G.is_posix = 1
+-- Treat .sh files as bash: highlights $() and [[ ]] correctly
+G.is_bash = 1
 
 -- Search case-insensitive unless upper case chars are present
 Opt.ignorecase = true
