@@ -1,15 +1,10 @@
-local ft_overrides = {
-	["yaml.ansible"] = "*/ansible/*/[^.]*.yml",
-	ansible_hosts = "*/ansible/*/hosts",
-	puppet = "*/manifests/*.pp",
-	wla_dx = { "*/pce/*/*.asm", "*/pce/*/*.inc" },
-}
-
-for filetype, pattern in pairs(ft_overrides) do
-	AutoCmd({ "BufNewFile", "BufRead" }, {
-		pattern = pattern,
-		callback = function()
-			OptLocal.ft = filetype
-		end,
-	})
-end
+-- Filetype overrides: keys are Lua patterns matched against the whole path
+vim.filetype.add({
+	pattern = {
+		[".*/ansible/.*/[^.].*%.yml"] = "yaml.ansible",
+		[".*/ansible/.*/hosts"] = "ansible_hosts",
+		[".*/manifests/.*%.pp"] = "puppet",
+		[".*/pce/.*/.*%.asm"] = "wla_dx",
+		[".*/pce/.*/.*%.inc"] = "wla_dx",
+	},
+})

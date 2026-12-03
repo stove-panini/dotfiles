@@ -22,8 +22,19 @@ Opt.tabstop = 4
 -- Indent operation (<< and >>) size
 Opt.shiftwidth = 4
 
--- Show tabs and trailing spaces (listchars defined by vim-sensible)
+-- Show tabs and trailing spaces
 Opt.list = true
+Opt.listchars = { tab = "> ", trail = "-", extends = ">", precedes = "<", nbsp = "+" }
+
+-- Keep context lines around the cursor when scrolling
+Opt.scrolloff = 1
+Opt.sidescrolloff = 2
+
+-- Show "@@@" for a partly displayed last line
+Opt.display:append("truncate")
+
+-- Highlight $() and other modern syntax in sh files
+G.is_posix = 1
 
 -- Search case-insensitive unless upper case chars are present
 Opt.ignorecase = true

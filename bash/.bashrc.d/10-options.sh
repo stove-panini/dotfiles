@@ -1,5 +1,12 @@
-# For the love of god, no Ctrl+S, Ctrl+Q
-stty -ixon -ixoff
+# History: append to the history file rather than overwrite it on exit
+shopt -s histappend
+HISTSIZE=10000
+HISTFILESIZE=20000
+
+# For the love of god, no Ctrl+S, Ctrl+Q (stty fails without a tty)
+if [[ -t 0 ]]; then
+    stty -ixon -ixoff
+fi
 
 # Setup colors for prompt
 declare -A PROMPT_CONFIG

@@ -24,7 +24,7 @@ Map("n", "<leader><CR>", Cmd.nohlsearch)
 -- Reload nvim config
 Map("n", "<leader><C-r>", function()
 	Cmd.source(vim.env.MYVIMRC)
-	print("Reloaded" .. vim.env.MYVIMRC)
+	print("Reloaded " .. vim.env.MYVIMRC)
 end)
 
 -- Open terminal in a split

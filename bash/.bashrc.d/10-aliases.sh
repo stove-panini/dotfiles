@@ -2,7 +2,9 @@ alias cp='cp -i'
 alias mv='mv -i'
 alias rm='rm -i'
 alias mkdir='mkdir -p'
-alias ls='ls --color=auto -F'
+# BSD ls (macOS) colors output via CLICOLOR; it has no --color
+export CLICOLOR=1
+alias ls='ls -F'
 alias ll='ls -lh'
 alias la='ll -A'
 
@@ -37,13 +39,14 @@ gH() (
     git checkout "$main_branch"
     git pull
 
+    # grep -x compares whole lines; branches merely containing "main" are kept
     readarray -t branches < <(
-        git branch --merged | grep -v -e '^\*' -e "$main_branch"
+        git branch --merged --format='%(refname:short)' \
+            | grep -vxF "$main_branch"
     )
 
     for branch in "${branches[@]}"; do
-        # Trim leading spaces from branch name and delete it
-        git branch -d "${branch#  }"
+        git branch -d "$branch"
     done
 )
 

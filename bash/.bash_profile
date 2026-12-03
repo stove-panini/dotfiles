@@ -10,14 +10,6 @@ fi
 # History options
 export HISTCONTROL='ignoreboth:erasedups'
 
-# Editor preference list
-for editor in nvim vimx vim vi nano; do
-    if type $editor &>/dev/null; then
-        export EDITOR="$editor"
-        break
-    fi
-done
-
 # Home bin dir
 PATH="$HOME/.local/bin:$PATH"
 
@@ -32,16 +24,22 @@ if [[ -x /opt/homebrew/bin/brew ]]; then
     export HOMEBREW_NO_EMOJI=1 HOMEBREW_NO_ENV_HINTS=1
 fi
 
+# Editor preference list (needs nvim on PATH from brew shellenv)
+for editor in nvim vimx vim vi nano; do
+    if type $editor &>/dev/null; then
+        export EDITOR="$editor"
+        break
+    fi
+done
+
 # Podman autocompletion
 if type podman &>/dev/null; then
     eval "$(podman completion bash)"
 fi
 
-# pipx
-if type pipx &>/dev/null; then
-    eval "$(register-python-argcomplete pipx)"
-
-    export PIPX_USE_EMOJI="false"
+# uv
+if type uv &>/dev/null; then
+    eval "$(uv generate-shell-completion bash)"
 fi
 
 # Install gems to user dir by default
