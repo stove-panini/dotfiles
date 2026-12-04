@@ -95,17 +95,13 @@ __ps1_user() {
     # Prints the current user
 
     local style=${PROMPT_CONFIG[user_style]:-bright_blue}
-    # The host follows the user only over SSH, so only then is there no gap
-    local space=${PROMPT_CONFIG[user_space]:-true}
-    [[ -z $SSH_CONNECTION || -n ${PROMPT_CONFIG[user_space]} ]] || space=false
+    local space=${PROMPT_CONFIG[user_space]:-false}
 
     __ps1_print "$__PS1_USER" "$style" "$space"
 }
 
 __ps1_host() {
     # Prints the hostname with a leading "@". Only shown over SSH.
-
-    [[ -n $SSH_CONNECTION ]] || return
 
     local style=${PROMPT_CONFIG[host_style]:-blue}
     local space=${PROMPT_CONFIG[host_space]:-true}
