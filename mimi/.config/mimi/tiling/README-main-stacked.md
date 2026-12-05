@@ -2,7 +2,7 @@
 
 A tiling layout for macOS: a large **main** area on the left and a column of
 **side** windows on the right. Main can hold several windows in the same spot,
-like a deck of cards. Only one of them shows at a time.
+which mimi renders like a deck of cards when `[tiling.stackbar]` is on.
 
 ```
 ┌────────────────────────┬───────────────┐
@@ -22,7 +22,7 @@ The layout is two files:
 | `main-stacked.rb` | The layout itself. |
 | `tiling.rb` | Shared helpers any Ruby layout can use: frames, padding, maximize, the I/O loop. |
 
-Both need Ruby 4.0 or later. The code uses `it`, `Data.define` and endless methods.
+Both need Ruby 4.0 or later.
 
 ## How mimi runs it
 
@@ -55,10 +55,10 @@ The layout is a plain filter on stdin and stdout:
 - Each object is written on a single line, so a newline marks where one ends.
 
 mimi runs the layout once per display, so a pass only ever sees one display's
-windows. With `layout_mode = "resident"` in mimi's config, one Ruby process
-stays running and handles every pass. The layout keeps nothing in memory
-between passes: anything it needs to remember goes into `state`, which mimi
-stores and hands back on the next pass.
+windows. Even with `layout_mode = "resident"` in mimi's config, where one Ruby
+process stays running and handles every pass, the layout keeps nothing in
+memory between passes: anything it needs to remember goes into `state`, which
+mimi stores and hands back on the next pass.
 
 It's set up in `~/.config/mimi/config.toml`:
 
@@ -111,7 +111,7 @@ ignores the rest.
 | `frames` | `[{number, frame}]` for every tiled window, rounded to whole points. Main's windows come first and all share one frame, then the side top to bottom. |
 | `state` | What to hand back next pass (see [State](#state)). |
 | `focus` | A window mimi should focus. Left out when focus shouldn't change. |
-| `stacks` | `[{windows, active}]` describing main's stack, when it holds more than one window. mimi's stackbar uses it to draw the hidden windows as cards peeking out behind the window shown in main. Without the stackbar, they're simply hidden. |
+| `stacks` | `[{windows, active}]` describing main's stack, when it holds more than one window. |
 | `target` | `{window, action}` naming the window a drop acted on and what happened: `swap`, `stack` or `insert`. |
 | `unmanaged` | Passed back from the input. |
 
@@ -190,9 +190,8 @@ The saved lists are first renamed for any `replaced` windows. Then:
 
 If the window saved as `focused` is no longer open, and either this event is
 `window_closed` or focus is on this display, the layout picks a window to
-focus. The display check matters: if the window left because it was moved to
-another display (with focus going with it), it didn't close, and focus should
-stay with it.
+focus. A window moved to another display takes focus with it, so focus is off
+this display and the layout leaves focus alone.
 
 | The closed window was | Focus goes to |
 |---|---|
@@ -213,8 +212,7 @@ on this display, and they act on that window.
 | `move up` / `move down` | Swap the focused side window with its neighbor above or below. Stops at the top and bottom; doesn't wrap. |
 | `next` / `prev` | Focus the next or previous window in main's stack, wrapping around. It starts from the focused window if that's in main, else from the window shown in main. Does nothing when main has one window. |
 
-These commands are handled in later steps, whether or not a window here has
-focus:
+These commands run in the step shown, whether or not a window here has focus:
 
 | Command | Effect | Step |
 |---|---|---|
@@ -231,16 +229,17 @@ Any other command name is ignored.
 
 This step only runs when the event is `window_move`, the user drags windows
 with the mouse, and mimi has `tiling.relayout_on_drag` turned on. It's skipped
-when the side is empty or a window is maximized, because then the window
-positions don't reflect the layout.
+when the side is empty, since there's no side window to drop. It's also skipped
+when a window is maximized, because then the window positions don't reflect the
+layout.
 
 For each dropped window that's on the side, the layout looks at where the
-window's center landed. The line between main and the side is worked out from
-the ratio saved at the start of the pass.
+window's center landed. The line between main and the side comes from the ratio
+in state, before step 6 changes it.
 
 | Center landed | Shift held | Result | `target.action` |
 |---|---|---|---|
-| Right of the line | — | The window moves to the side slot its center is in: each slot is a window's height plus the gap below it. A drop above the first slot or below the last goes there. Dropping on its own slot does nothing. | `insert` |
+| Right of the line | — | The window moves to the side slot its center is in: each slot is a window's height plus the gap below it. A drop above the first slot or below the last lands in that slot. Dropping on its own slot does nothing. | `insert` |
 | Left of the line | No | The window trades places with the window shown in main. | `swap` |
 | Left of the line | Yes | The window joins main's stack. | `stack` |
 
@@ -256,16 +255,17 @@ commands and resizes do nothing. Otherwise:
 2. If this is a `window_resize` drag (same conditions as drops), read the new
    ratio off the resized window's width. A side window gives
    `1 − width / inner`, and a main window gives `width / inner`. `inner` is the
-   box's width minus one gap: the width main and the side share. Side windows
-   are checked before main windows.
+   box's width minus one gap: the width main and the side share. If both a
+   side and a main window were resized, the side window's width is used.
 3. Apply a `ratio` command, if there is one. An amount that isn't a number adds 0.
 4. Clamp the result between a low and a high limit:
    - **low** = main's narrowest allowed width / inner
    - **high** = 1 − the side's narrowest allowed width / inner
 
    A column's narrowest allowed width is 500 points, or the largest `minSize`
-   width of any window in it if that's more. If both can't fit at once, the
-   ratio goes to the midpoint between the two limits.
+   width of any window in it if that's more. If the two columns' narrowest
+   widths don't fit side by side, the ratio goes to the midpoint between the
+   limits.
 
 ### 7. Place every window
 
@@ -274,9 +274,6 @@ commands and resizes do nothing. Otherwise:
 | One window in total | The full area: padding only, no gap. | — |
 | Only main, with two or more windows stacked | The box. | — |
 | Main and the side | The box's left part, `round(inner × ratio)` wide. | The rest of the box's width, after a gap. |
-
-Every window in main gets the same frame. The window shown in main is on top because
-it's focused or frontmost, not because of where it's placed.
 
 **Side heights**: each side window starts with an equal share of the box's
 height, after removing a gap between each pair. Then any window shorter than
