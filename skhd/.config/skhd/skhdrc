@@ -1,0 +1,49 @@
+# skhd.zig hotkeys for mimi.
+
+# Punctuation has no key name; alias the keycodes.
+.alias $equal 0x18
+.alias $minus 0x1B
+
+.define focus : mimi action focus_window {{1}}
+.define tile : mimi tiling {{1}}
+.define to_space : mimi action space {{1}}
+.define display : mimi action {{1}} next
+
+# ==== FOCUS ====
+rcmd- h : @focus("--left")
+rcmd- j : @focus("--down")
+rcmd- k : @focus("--up")
+rcmd- l : @focus("--right")
+rcmd- tab : @focus("")
+
+# ==== TILING (master-stacked.py commands) ====
+rcmd- return : @tile("cmd swap")
+rcmd- f : @tile("cmd togglemax")
+rcmd- $equal : @tile("cmd ratio +0.05")
+rcmd- $minus : @tile("cmd ratio -0.05")
+rcmd+ shift - $equal : @tile("cmd ratio reset")
+rcmd- r : @tile("relayout")
+rcmd+ shift - r : mimi services restart
+rcmd- s : @tile("cmd stack")
+rcmd- u : @tile("cmd unstack")
+rcmd- n : @tile("cmd next")
+rcmd- p : @tile("cmd prev")
+rcmd+ shift - j : @tile("cmd move down")
+rcmd+ shift - k : @tile("cmd move up")
+
+# ==== SPACES ====
+# Switching is macOS's own ctrl - N; these throw the window and follow it.
+shift + ctrl - 1 : mimi action move_window_to_space 1 --follow
+shift + ctrl - 2 : mimi action move_window_to_space 2 --follow
+shift + ctrl - 3 : mimi action move_window_to_space 3 --follow
+shift + ctrl - 4 : mimi action move_window_to_space 4 --follow
+shift + ctrl - 5 : mimi action move_window_to_space 5 --follow
+shift + ctrl - 6 : mimi action move_window_to_space 6 --follow
+shift + ctrl - 7 : mimi action move_window_to_space 7 --follow
+shift + ctrl - 8 : mimi action move_window_to_space 8 --follow
+shift + ctrl - 9 : mimi action move_window_to_space 9 --follow
+rcmd- 0 : @to_space("recent")
+
+# ==== DISPLAYS ====
+rcmd- m : @display("focus_display")
+rcmd+ shift - m : @display("move_window_to_display")

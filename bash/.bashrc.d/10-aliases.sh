@@ -23,6 +23,7 @@ alias claude='CLAUDE_CONFIG_DIR=~/.claude-personal claude'
 alias claude-work='CLAUDE_CONFIG_DIR=~/.claude-work caveman claude'
 
 gr() {
+    # Change to the root of the current git repo
     local repo_root
     repo_root="$(git rev-parse --show-toplevel)"
 
@@ -31,7 +32,9 @@ gr() {
 }
 
 gH() (
-    # ^ This func uses a subshell ( ... ), not a compound command { ... } so
+    # Check out and pull the main branch, then delete local branches merged into it
+
+    # This func uses a subshell ( ... ), not a compound command { ... } so
     # that I can use "set" and not have it affect the caller
     set -euo pipefail
 
@@ -54,12 +57,17 @@ gH() (
 )
 
 certinfo() {
+    # Print the validity dates of a host's TLS certificate
+    #   $1: hostname to connect to on port 443
     echo -n Q \
         | openssl s_client -servername "$1" -connect "${1}:443" \
         | openssl x509 -noout -dates
 }
 
 serve() {
+    # Serve the current directory over HTTP
+    #   $1: port, 8000 if not given
+
     # Python's http.server dies when serving ISOs to iLO but not Ruby's :)
 
     # Not "run" but "require un". Crazy. https://github.com/ruby/un
@@ -67,6 +75,8 @@ serve() {
 }
 
 geoip() {
+    # Print the geolocation of an IP address or hostname
+    #   $1: IP address or hostname to look up
     curl "https://api.hackertarget.com/geoip/?q=$1"
     echo
 }

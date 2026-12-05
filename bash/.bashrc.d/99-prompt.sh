@@ -50,7 +50,8 @@ declare -A __SGR=(
 __PS1_OUT=''
 
 __ps1_sgr() {
-    # append the escape code for the styles to __PS1_OUT
+    # Append the SGR escape code for the given styles to __PS1_OUT
+    #   $@: style names from __SGR; unknown names are skipped
     local -a params=()
     local arg
 
@@ -66,7 +67,10 @@ __ps1_sgr() {
 }
 
 __ps1_print() {
-    # append styled text to __PS1_OUT
+    # Append styled text to __PS1_OUT, then reset the style
+    #   $1: text to print
+    #   $2: space-separated style names from __SGR
+    #   $3: "false" to leave out the trailing space
     local text=$1
     local style=$2
     local space=$3
@@ -81,7 +85,7 @@ __ps1_print() {
 # Prompt modules
 # =============================================================================
 __ps1_ec() {
-    # Show exit code of last process if non-zero
+    # Append the last command's exit code, if non-zero
 
     local style=${PROMPT_CONFIG[ec_style]:-bright_red bold}
     local space=${PROMPT_CONFIG[ec_space]:-true}
@@ -92,7 +96,7 @@ __ps1_ec() {
 }
 
 __ps1_user() {
-    # Prints the current user
+    # Append the current user
 
     local style=${PROMPT_CONFIG[user_style]:-bright_blue}
     local space=${PROMPT_CONFIG[user_space]:-false}
@@ -101,7 +105,7 @@ __ps1_user() {
 }
 
 __ps1_host() {
-    # Prints the hostname with a leading "@". Only shown over SSH.
+    # Append the short hostname with a leading "@"
 
     local style=${PROMPT_CONFIG[host_style]:-blue}
     local space=${PROMPT_CONFIG[host_space]:-true}
@@ -110,7 +114,7 @@ __ps1_host() {
 }
 
 __ps1_path() {
-    # Prints the cwd, truncating the left-most directories to fit the window
+    # Append the cwd, abbreviating the left-most directories to fit the window
 
     local style=${PROMPT_CONFIG[path_style]:-white}
     local space=${PROMPT_CONFIG[path_space]:-true}
@@ -154,7 +158,7 @@ __ps1_path() {
 }
 
 __ps1_icon() {
-    # Prints the icon just before text entry. A trailing space is included.
+    # Append the icon just before text entry, with a trailing space
 
     local style=${PROMPT_CONFIG[icon_style]:-white}
     local space=${PROMPT_CONFIG[icon_space]:-true}
@@ -164,7 +168,7 @@ __ps1_icon() {
 }
 
 __ps1_time() {
-    # Prints the current time
+    # Append the current time
 
     local style=${PROMPT_CONFIG[time_style]:-white}
     local space=${PROMPT_CONFIG[time_space]:-true}
@@ -177,7 +181,8 @@ __ps1_time() {
 }
 
 __ps1_git() {
-    # Show git branch/tag when in a git repo
+    # Append the git tag or branch, ahead/behind counts and a dirty mark;
+    # nothing outside a repo
 
     local style=${PROMPT_CONFIG[git_style]:-yellow}
     local space=${PROMPT_CONFIG[git_space]:-true}
@@ -226,7 +231,7 @@ __ps1_git() {
 }
 
 __ps1_msg() {
-    # Whatever you want it to say! Perhaps the output of a script...
+    # Append PROMPT_CONFIG[msg_text]: whatever you want it to say!
     # Colors and styles can be set in the message itself:
     #     [msg_text]="$(tput setaf1 )red text!"
     #
@@ -243,13 +248,12 @@ __ps1_msg() {
 # Prompt module ordering
 # =============================================================================
 _set_ec() {
-    # Store the value of $? so we can act on it in PS1
-    # This must be the first thing called by PROMPT_COMMAND
+    # Save $? in _LAST_EC; must run first in PROMPT_COMMAND
     _LAST_EC=$?
 }
 
 _set_ps1() {
-    # _set_ps1: run the configured modules in order and collect their output
+    # Rebuild __PS1_OUT by running the configured modules in order
     local i line prev_line=0
 
     __PS1_OUT=''

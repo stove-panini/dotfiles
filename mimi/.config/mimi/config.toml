@@ -1,0 +1,130 @@
+# mimi: macOS window and space utility
+# Docs: https://github.com/y3owk1n/mimi
+# Validate with `mimi config validate`.
+#
+# Palette (#aarrggbb adds alpha), Apple dark-mode system colors:
+# systemGray #8e8e93, systemGray3 #48484a, orange #ff9230.
+
+[settings]
+# log_file = "~/.local/share/mimi/mimi.log"
+# event_log_file = "~/.local/share/mimi/mimi.events.jsonl"
+log_level = "info"
+log_format = "text"
+hook_timeout_secs = 10
+hook_shell = "/bin/sh"
+max_hook_workers = 4
+pid_file = "~/.local/share/mimi/mimi.pid"
+socket_file = "~/.local/share/mimi/mimi.sock"
+# Quiet time before on_window_resize/on_window_move fire.
+resize_debounce_ms = 250
+# PATH for the launchd service and its hooks; rerun `mimi services install` after changing.
+# service_path = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+
+[systray]
+enabled = false
+show_workspace_number = true
+
+# ==============================================================================
+# TILING
+# ==============================================================================
+
+[tiling]
+enabled = true
+layout = "~/.config/mimi/tiling/master-stacked.py 0.5"
+# "oneshot" spawns per pass; "resident" keeps one process running.
+layout_mode = "resident"
+debounce_ms = 50
+timeout_secs = 5
+command_timeout_secs = 1
+# Drag an edge to resize a split, drop a window on another to swap.
+relayout_on_drag = true
+# Unset follows the macOS tiled-window margin.
+gap = 10
+
+# Per-display or per-space layout overrides; last match wins.
+# [[tiling.layouts]]
+# display = 2
+# layout = "~/.config/mimi/tiling/bsp.py"
+# [[tiling.layouts]]
+# space = 3
+# layout = "~/.config/mimi/tiling/monocle.py"
+
+[tiling.animation]
+enabled = true
+duration_ms = 25
+easing = "ease-out"
+
+# Drop preview while dragging a tiled window.
+[tiling.dropzone]
+enabled = true
+color = "#308e8e93"
+outline_color = "#8e8e93"
+outline_width = 2
+radius = 12
+target_color = "#30ff9230"
+target_outline_color = "#ff9230"
+
+# Card deck showing the hidden windows in a stacked frame.
+[tiling.stackbar]
+enabled = true
+step = 16
+taper = 2
+# -1 follows each window's own corner radius.
+radius = -1
+color = "#e08e8e93"
+far_color = "#e048484a"
+
+# Windows left untiled
+[[tiling.rules]]
+bundle_id = "com.apple.finder"
+manage = false
+[[tiling.rules]]
+bundle_id = "com.apple.systempreferences"
+manage = false
+[[tiling.rules]]
+bundle_id = "com.apple.ActivityMonitor"
+manage = false
+[[tiling.rules]]
+bundle_id = "com.apple.calculator"
+manage = false
+[[tiling.rules]]
+bundle_id = "com.apple.Preview"
+manage = false
+[[tiling.rules]]
+narrower_than = 400
+shorter_than = 300
+manage = false
+
+# ==============================================================================
+# BORDERS
+# ==============================================================================
+
+[border]
+enabled = true
+width = 2
+placement = "outside"
+hide_when_single = true
+# Unset follows each window's own corners; 0 is square.
+# radius = 12
+active_color = "#8e8e93"
+inactive_color = "#48484a"
+
+[mouse]
+focus_follows_mouse = false
+
+# ==============================================================================
+# HOOKS
+# ==============================================================================
+# Entries are a command string or { run, app, bundle_id, title, space, display,
+# timeout_secs, async }. Prefix a filter with "!" to negate it.
+# Env: mimi_EVENT, mimi_APP_NAME, mimi_BUNDLE_ID, mimi_PID, mimi_WINDOW_TITLE, ...
+#
+# Events: on_app_{activate,deactivate,launch,quit,hide,unhide},
+# on_window_{focus,title_change,created,closed,minimize,unminimize,resize,move},
+# on_workspace_changed, on_system_{sleep,wake}, on_display_changed,
+# on_appearance_changed, on_screen_{locked,unlocked}.
+
+[hooks]
+# on_workspace_changed = [
+#     { run = "echo on the second space", space = 2 },
+# ]

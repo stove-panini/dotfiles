@@ -11,6 +11,7 @@ Each top-level directory is a [GNU Stow](https://www.gnu.org/software/stow/) pac
 | Package    | Contents                                                                         |
 |------------|----------------------------------------------------------------------------------|
 | `bash/`    | `.bash_profile`, `.bashrc`, and the `.bashrc.d/` drop-ins (aliases, options, prompt) |
+| `claude/`  | Claude Code `CLAUDE.md` and subagents, stowed into `~/.claude-personal` and `~/.claude-work` |
 | `ghostty/` | Ghostty terminal config                                                          |
 | `mimi/`    | mimi window manager config and tiling layouts                                    |
 | `misc/`    | `.gitconfig`, `.gitignore_global`, `.shellcheckrc`, `.gemrc`, `.crawlrc` (Dungeon Crawl) |

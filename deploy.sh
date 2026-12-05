@@ -72,8 +72,16 @@ fi
 echo "Linking dotfiles"
 for pkg in */; do
     pkg=${pkg%/}
+    [[ $pkg == claude ]] && continue
     echo "$pkg"
     stow --restow -t "$HOME" "$pkg"
+done
+
+# Shared CLAUDE.md and agents go into each Claude Code config dir
+for dir in "$HOME/.claude-personal" "$HOME/.claude-work"; do
+    echo "claude -> $dir"
+    mkdir -p "$dir"
+    stow --restow -t "$dir" claude
 done
 
 # Fetch vim-plug once, then install the plugins listed in init.lua
