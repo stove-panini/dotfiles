@@ -13,6 +13,9 @@ window-inherit-working-directory = false
 # Use xterm-256color over SSH instead of xterm-ghostty
 shell-integration-features = ssh-env
 
+# Only read left option as alt
+macos-option-as-alt = left
+
 # No splits
 keybind = super+shift+enter=unbind
 keybind = super+d=unbind

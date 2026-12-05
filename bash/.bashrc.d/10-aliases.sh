@@ -19,6 +19,9 @@ alias gd='git diff'
 alias gp='git pull'
 alias gP='git push'
 
+alias claude='CLAUDE_CONFIG_DIR=~/.claude-personal claude'
+alias claude-work='CLAUDE_CONFIG_DIR=~/.claude-work caveman claude'
+
 gr() {
     local repo_root
     repo_root="$(git rev-parse --show-toplevel)"

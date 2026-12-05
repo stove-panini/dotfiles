@@ -1,4 +1,6 @@
 tap "hashicorp/tap"
+tap "y3owk1n/tap" # mimi
+tap "jackielii/tap" # skhd.zig
 
 # Basics
 brew "bash"
@@ -20,6 +22,7 @@ brew "watch"
 # Programming
 brew "cmake"
 brew "go"
+brew "gomplate"
 brew "gopls"
 brew "lua-language-server"
 brew "ninja"
@@ -30,6 +33,7 @@ brew "rust"
 brew "rust-analyzer"
 brew "shellcheck"
 brew "stylua"
+brew "yq"
 
 # DevOps stuff
 brew "argocd"
@@ -61,3 +65,7 @@ cask "microsoft-teams"
 cask "podman-desktop"
 cask "signal"
 cask "slack"
+
+# WM
+cask "y3owk1n/tap/mimi"
+cask "jackielii/tap/skhd-zig"
