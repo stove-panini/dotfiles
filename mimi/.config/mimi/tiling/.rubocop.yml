@@ -1,0 +1,21 @@
+# RuboCop settings for the mimi layouts
+AllCops:
+  NewCops: enable
+  SuggestExtensions: false
+  TargetRubyVersion: 4.0
+
+# Each layout is one file: the layout class and its helper classes
+Style/OneClassPerFile:
+  Enabled: false
+
+# Layout phases are dense frame arithmetic
+Metrics/AbcSize:
+  Max: 25
+Metrics/MethodLength:
+  Max: 15
+Metrics/ClassLength:
+  Max: 150
+Metrics/CyclomaticComplexity:
+  Max: 10
+Metrics/PerceivedComplexity:
+  Max: 12

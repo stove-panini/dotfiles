@@ -30,7 +30,7 @@ show_workspace_number = true
 
 [tiling]
 enabled = true
-layout = "~/.config/mimi/tiling/master-stacked.py 0.5"
+layout = "~/.config/mimi/tiling/main-stacked.rb 0.5"
 # "oneshot" spawns per pass; "resident" keeps one process running.
 layout_mode = "resident"
 debounce_ms = 50

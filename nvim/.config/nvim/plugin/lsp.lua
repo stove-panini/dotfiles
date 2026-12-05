@@ -6,6 +6,7 @@ local servers = {
 	gopls = {},
 	lua_ls = {},
 	pylsp = {},
+	rubocop = {},
 	rust_analyzer = {},
 	terraformls = {},
 	vimls = {},
