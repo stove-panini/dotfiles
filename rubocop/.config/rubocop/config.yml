@@ -1,6 +1,5 @@
-# Global RuboCop settings, used where a project has no .rubocop.yml.
+# Global RuboCop settings
 AllCops:
   NewCops: enable
   SuggestExtensions: false
-  # Parse for the Homebrew Ruby; older targets reject `it` and other new syntax.
   TargetRubyVersion: 4.0
