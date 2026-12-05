@@ -8,8 +8,8 @@
 # Stacking: main holds one or more windows in the same frame, and only one is
 # shown at a time. Main always keeps at least one window. The layout is built
 # for [tiling.stackbar], which draws main's other windows as cards behind the
-# shown one. The stackbar is optional: without it, the layout works the same
-# and the windows behind stay hidden.
+# window shown in main. The stackbar is optional: without it, the layout works
+# the same and the windows behind stay hidden.
 #
 # Ratio: main's share of the width, 0.5 unless given. Neither main nor the side
 # gets narrower than Geometry::MIN_WIDTH, or than the widest minimum mimi has
@@ -72,12 +72,12 @@ class Arrangement
   # stack, else the promoted side window. Nil when the closed window was in
   # neither list.
   # gone: the closed window
-  # shown: the window shown in main
-  def focus_after_close(gone, shown)
+  # shown_in_main: the window shown in main
+  def focus_after_close(gone, shown_in_main)
     if (at = @was_side.index(gone))
       @was_side[(at + 1)..].find { @side.include?(it) } ||
         @was_side[...at].rfind { @side.include?(it) } ||
-        shown
+        shown_in_main
     elsif (at = @was_main.index(gone))
       (@was_main[(at + 1)..] + @was_main[...at]).find { @main.include?(it) } || @main.first
     end
@@ -180,7 +180,7 @@ class Geometry
   def min_size(number) = @min_sizes.fetch(number, [0.0, 0.0])
 
   # Measure main's width in whole points.
-  def main_width(ratio) = (inner * ratio).to_i
+  def main_width(ratio) = (inner * ratio).round
 
   # Stack the side's frames top to bottom, right of main.
   def side_frames(side, ratio)
@@ -231,10 +231,13 @@ class MainStacked
 
   # Run the pass; returns the layout output.
   def call
+    # An empty display starts over: its state is dropped on purpose.
     return output([], nil, unmanaged: unmanaged_of(@input)) if @by_number.empty?
 
-    gap = gap(@input)
-    @geometry = Geometry.new(area(@input, gap, @state), gap, min_sizes(@input))
+    spacing = gap(@input)
+    @full = area(@input, 0.0, @state)
+    box = @full.inset(top: spacing, right: spacing, bottom: spacing, left: spacing)
+    @geometry = Geometry.new(box, spacing, min_sizes(@input))
     numbers = @by_number.keys
     @arrangement = Arrangement.new(remembered(:main), remembered(:side), numbers, @focused || numbers.first)
     refocus_after_close
@@ -312,7 +315,8 @@ class MainStacked
   # Focus the previous window in main.
   def focus_prev(_args) = cycle(-1)
 
-  # Focus the window step places along main from the focused or shown one.
+  # Focus the window step places along main from the focused window, else the
+  # window shown in main.
   def cycle(step)
     return unless @arrangement.main.size > 1
 
@@ -373,10 +377,11 @@ class MainStacked
   # Set the ratio: remembered, read off a dragged edge, nudged by a command,
   # then clamped.
   def update_ratio
-    @ratio = ratio_from_command(ratio_from_resize || @state.fetch(:ratio, RATIO))
+    @ratio = @state.fetch(:ratio, RATIO)
     return if @arrangement.side.empty?
 
-    @ratio = @ratio.clamp(*@geometry.ratio_bounds(@arrangement.main, @arrangement.side))
+    ratio = ratio_from_command(ratio_from_resize || @ratio)
+    @ratio = ratio.clamp(*@geometry.ratio_bounds(@arrangement.main, @arrangement.side))
   end
 
   # Read the ratio off a dragged edge; nil when no edge was dragged.
@@ -407,9 +412,8 @@ class MainStacked
   def finish
     @state.update(main: @arrangement.main, side: @arrangement.side, ratio: @ratio,
                   focused: @focus || @focused)
-    full = area(@input, 0.0, @state)
     output(
-      maximized(@input, @state, @geometry.frames(@arrangement, @ratio, full), full),
+      maximized(@input, @state, @geometry.frames(@arrangement, @ratio, @full), @full),
       @state,
       focus: @focus, unmanaged: unmanaged_of(@input, @state), stacks:, target: @target
     )

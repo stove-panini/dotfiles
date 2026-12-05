@@ -3,8 +3,8 @@
 require 'json'
 require 'open3'
 
-# Toolkit for the Ruby layouts, from mimi's rules.py. A layout reads one JSON
-# input per line on stdin and prints one output per line on stdout; see
+# Toolkit for the Ruby layouts, from mimi's rules.py. A layout reads JSON input
+# objects on stdin and prints one output object for each on stdout; see
 # docs/TILING.md and docs/LAYOUT_CONTRACT.md in mimi. Inputs are parsed with
 # symbol keys: input[:windows], window[:frame][:x].
 module Tiling
@@ -20,13 +20,6 @@ module Tiling
 
     # Find the frame's center, as [x, y].
     def center = [x + (width / 2.0), y + (height / 2.0)]
-
-    # Check whether this frame's center lies inside another frame.
-    def center_in?(other)
-      center_x, center_y = center
-      (other.x...(other.x + other.width)).cover?(center_x) &&
-        (other.y...(other.y + other.height)).cover?(center_y)
-    end
 
     # Round the frame to whole points, as a hash for the layout output.
     def to_points = to_h.transform_values(&:round)
@@ -44,7 +37,7 @@ module Tiling
 
     # Look up the padding at one edge of the input's display, preferring a
     # `padding` override in state.
-    # input:the layout input, for the display index
+    # input: the layout input, for the display index
     # side: the edge, as a symbol
     # state: the layout state
     def at(input, side, state)
@@ -74,16 +67,19 @@ module Tiling
     end
   end
 
-  # Runs a layout: once per input line from mimi, or once against the desktop
+  # Runs a layout: once per input object from mimi, or once against the desktop
   # when started from a terminal.
   module Runner
     module_function
 
-    # Run the layout on every input line until stdin closes. With a terminal on
-    # stdin, lay out the desktop once instead and apply it.
+    # Run the layout on every input object until stdin closes. Each one arrives
+    # on its own line. With a terminal on stdin, lay out the desktop once
+    # instead and apply it.
     def serve(&layout)
       return run_once(layout) if $stdin.tty?
 
+      # JSON is UTF-8 even when there's no locale, as under launchd.
+      $stdin.set_encoding(Encoding::UTF_8)
       $stdin.each_line do |line|
         next if line.strip.empty?
 
@@ -92,53 +88,26 @@ module Tiling
       end
     end
 
-    # Lay the desktop out once as the daemon would, one pass per display, then
-    # apply every frame together. State starts empty.
+    # Lay the desktop out once on the inputs the daemon would send, one per
+    # display, then apply every frame together. State starts empty.
     def run_once(layout)
-      desktop = query_desktop
-      frames = desktop[:displays].flat_map do |display|
-        layout.call(display_input(desktop, display))[:frames]
-      end
+      inputs = JSON.parse(mimi('tiling', 'preview', '--input'), symbolize_names: true)
+      frames = inputs.flat_map { layout.call(it)[:frames] }
       mimi('action', 'apply_frames', stdin: JSON.generate(frames)) unless frames.empty?
     end
-
-    # Collect the windows, displays, space and gap mimi reports for the desktop.
-    def query_desktop
-      windows = query('windows')
-      margins = query('margins')
-      {
-        windows: windows[:windows], focused: Tiling.focused_number(windows),
-        displays: query('displays'), space: query('space')[:index],
-        gap: margins[:enabled] ? margins[:size] : 0
-      }
-    end
-
-    # Build the layout input the daemon would send for one display.
-    def display_input(desktop, display)
-      bounds = Frame.from(display[:frame])
-      mine = desktop[:windows].select { Frame.from(it[:frame]).center_in?(bounds) }
-      {
-        version: 1, event: { kind: 'relayout' }, display:, space: desktop[:space],
-        gap: desktop[:gap], displays: desktop[:displays], windows: mine, state: nil,
-        focused: mine.index { it[:number] == desktop[:focused] } || -1
-      }
-    end
-
-    # Run `mimi query <what>` and parse what it reports.
-    def query(what) = JSON.parse(mimi('query', what), symbolize_names: true)
 
     # Run mimi, raising if it fails; returns what it printed.
     def mimi(*args, stdin: '')
       stdout, status = Open3.capture2('mimi', *args, stdin_data: stdin)
       raise "mimi #{args.join(' ')} failed" unless status.success?
 
-      stdout
+      stdout.force_encoding(Encoding::UTF_8)
     end
   end
 
   module_function
 
-  # Run a layout with Runner: once per input line from mimi, or once against
+  # Run a layout with Runner: once per input object from mimi, or once against
   # the desktop from a terminal.
   def serve(&) = Runner.serve(&)
 
@@ -160,7 +129,7 @@ module Tiling
 
   # Pick the window of a stack being seen: the one about to be focused, else
   # the focused one, else the frontmost on screen.
-  # input:the layout input, for focus and window order
+  # input: the layout input, for focus and window order
   # windows: the stack's window numbers
   # focus: the window this pass will focus, if any
   def shown(input, windows, focus = nil)
@@ -199,7 +168,7 @@ module Tiling
   # Apply a temporary maximize (`togglemax`) over the layout's frames, keeping
   # its one fact in state[:maximized]. It ends on the command again, when the
   # window goes away, or when focus moves to another tiled window.
-  # input:the layout input
+  # input: the layout input
   # state: the layout state, changed in place
   # frames: [number, Frame] pairs from the layout
   # area: the frame a maximized window fills
@@ -209,7 +178,7 @@ module Tiling
     focused = focused_number(input)
     if command(input, 'togglemax') && numbers.include?(focused)
       current = current == focused ? nil : focused
-    elsif !numbers.include?(current) || focus_left?(input, current)
+    elsif !numbers.include?(current) || focus_left?(input, current, numbers)
       current = nil
     end
 
@@ -219,10 +188,13 @@ module Tiling
     frames.map { |number, frame| [number, number == current ? area : frame] }
   end
 
-  # Check whether this pass is focus moving to a window other than this one.
-  def focus_left?(input, number)
+  # Check whether this pass is focus moving to a tiled window other than this one.
+  # input: the layout input
+  # number: the window focus may have left
+  # tiled: the tiled windows' numbers
+  def focus_left?(input, number, tiled)
     focused = focused_number(input)
-    input[:event][:kind] == 'window_focus' && !focused.nil? && focused != number
+    input[:event][:kind] == 'window_focus' && tiled.include?(focused) && focused != number
   end
 
   # Get the command's arguments when the event is that command; nil otherwise.

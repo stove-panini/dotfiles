@@ -23,3 +23,9 @@ Change files with the Edit tool (Read the file first if needed), never with `sed
 - Mark the phases of a long script with banner comments (`# ====` lines around an all-caps title).
 - When editing a file, match its current comment density; don't restore comments the user trimmed.
 - Only write comments that stay useful to a future reader of the file. Leave out context from the current session (which hardware, what changed, what was decided); put that in memory if it matters.
+
+# Diagrams in markdown
+
+- Draw lines and boxes with box-drawing characters (U+2500–U+257F).
+- Draw arrowheads with ASCII `<`, `>`, `^`, `v`, not Unicode arrows or triangles; many fonts lack those.
+- Start each arrow at a box edge (`├ ┤ ┬ ┴`) and put its head just outside the box it points to, not on the border.
