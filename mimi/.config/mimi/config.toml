@@ -90,6 +90,11 @@ manage = false
 [[tiling.rules]]
 bundle_id = "com.apple.Preview"
 manage = false
+# Safari's untitled video fullscreen window, briefly on this space before its own.
+[[tiling.rules]]
+bundle_id = "com.apple.Safari"
+title = "^$"
+manage = false
 [[tiling.rules]]
 narrower_than = 400
 shorter_than = 300
