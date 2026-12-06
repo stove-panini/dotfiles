@@ -25,7 +25,7 @@ module Tiling
     def to_points = to_h.transform_values(&:round)
   end
 
-  # Points kept clear at each display edge, inside the gap: DEFAULT, or what a
+  # Points kept clear at each display edge, outside the gap: DEFAULT, or what a
   # `padding` command put in state.
   module Padding
     module_function
@@ -111,7 +111,7 @@ module Tiling
   # the desktop from a terminal.
   def serve(&) = Runner.serve(&)
 
-  # Read the gap mimi resolved for between windows and at the display's edges.
+  # Read the gap: the space between windows and at the display's edges.
   def gap(input) = (input[:gap] || 0).to_f
 
   # Inset the display's visible frame by gap and padding, after applying any
@@ -127,7 +127,7 @@ module Tiling
     input[:windows][input[:focused]][:number] unless input[:focused].negative?
   end
 
-  # Pick the window of a stack being seen: the one about to be focused, else
+  # Pick a stack's visible window: the one about to be focused, else
   # the focused one, else the frontmost on screen.
   # input: the layout input, for focus and window order
   # windows: the stack's window numbers
@@ -165,9 +165,9 @@ module Tiling
     }
   end
 
-  # Apply a temporary maximize (`togglemax`) over the layout's frames, keeping
-  # its one fact in state[:maximized]. It ends on the command again, when the
-  # window goes away, or when focus moves to another tiled window.
+  # Apply a temporary maximize (`togglemax`) over the layout's frames, saving
+  # the maximized window in state[:maximized]. It ends on the command again,
+  # when the window goes away, or when focus moves to another tiled window.
   # input: the layout input
   # state: the layout state, changed in place
   # frames: [number, Frame] pairs from the layout
@@ -204,7 +204,7 @@ module Tiling
   end
 
   # Map each window mimi has seen refuse a smaller size to its [width, height]
-  # minimum; 0 on an axis it took as asked.
+  # minimum; 0 on an axis with no known limit.
   def min_sizes(input)
     input[:windows].select { it[:minSize] }.to_h do |window|
       size = window[:minSize]

@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# A stackable main area on the left, a side of windows, one above another, on the right.
+# A main area on the left that can stack windows, and a column of side windows on the right.
 #
 # Usage: main-stacked.rb [ratio]
 #
@@ -15,7 +15,7 @@
 # learned for a window there. With only main, it fills the display; a lone
 # window fills it without the gap.
 #
-# Closing: when the focused window closes, focus stays where it was.
+# Closing: when the focused window closes, focus goes to a neighbor.
 #   side      the side window below it, or above if it was at the bottom;
 #             main if the side is now empty
 #   main      the next window in main's stack; if main is now empty, the first
@@ -29,7 +29,7 @@
 #   move up/down    move the focused side window up or down one place
 #   ratio +0.05     widen main; a negative value narrows it
 #   ratio reset     return to the ratio given on the command line
-#   togglemax       fill the display, gap and all, with the focused window until
+#   togglemax       fill the display, gap included, with the focused window until
 #                   toggled off or focus moves
 #
 # Mouse (with tiling.relayout_on_drag):
@@ -96,7 +96,7 @@ class Arrangement
     @side << number
   end
 
-  # Trade a side window with the window out of main; returns out.
+  # Trade a side window with out, a window in main; returns out.
   def swap(number, out)
     @main[@main.index(out)] = number
     @side[@side.index(number)] = out
@@ -123,7 +123,7 @@ end
 # Where main and the side go: the split of the width, the side windows'
 # heights, and every window's frame.
 class Geometry
-  # Narrowest main or the side may get, in points, before a window's own minimum.
+  # Narrowest main or the side may get, in points, unless a window there needs more.
   MIN_WIDTH = 500
 
   # Hold the area being laid out, the gap, and the learned minimums from Tiling.min_sizes.
@@ -266,9 +266,9 @@ class MainStacked
   # Look up the window shown in main.
   def shown_in_main = shown(@input, @arrangement.main)
 
-  # When the focused window closes, keep focus where it was. Off a close event,
-  # only while focus is on this display: a window that left with focus moved,
-  # not closed.
+  # When the focused window closes, focus a neighbor. Without a close event,
+  # only do so while focus is on this display: a window that left with focus
+  # moved to another display.
   def refocus_after_close
     gone = rename(@state[:focused])
     return if gone.nil? || open?(gone)
@@ -330,7 +330,7 @@ class MainStacked
   # layout, so drags are ignored while one is up.
   def maxed? = open?(rename(@state[:maximized]))
 
-  # Check whether this pass is a drag of that kind the layout acts on.
+  # Check whether this pass is a drag that the layout acts on.
   def dragged?(kind) = @event[:kind] == kind && !@arrangement.side.empty? && !maxed?
 
   # Act on the side windows dropped this pass.
