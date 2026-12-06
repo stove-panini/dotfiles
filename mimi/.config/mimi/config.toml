@@ -49,8 +49,9 @@ gap = 10
 # space = 3
 # layout = "~/.config/mimi/tiling/monocle.py"
 
+# Off: Mission Control reports thumbnail frames, which leads to unexpected animations
 [tiling.animation]
-enabled = true
+enabled = false
 duration_ms = 25
 easing = "ease-out"
 
