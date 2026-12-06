@@ -2,7 +2,7 @@
 
 A tiling layout for macOS: a large **main** area on the left and a column of
 **side** windows on the right. Main can hold several windows in the same spot,
-which mimi renders like a deck of cards when `[tiling.stackbar]` is on.
+which mimi renders like a deck of cards with `[tiling.stackbar]`.
 
 ```
 ┌────────────────────────┬───────────────┐
@@ -65,10 +65,16 @@ It's set up in `~/.config/mimi/config.toml`:
 ```toml
 [tiling]
 layout = "~/.config/mimi/tiling/main-stacked.rb 0.5"
+
+[tiling.stackbar]
+enabled = true
 ```
 
 The optional argument is the starting **ratio**: main's share of the width
 (0.5 if left out).
+
+The stackbar is required. Stacked windows share main's frame, so without it
+they sit invisibly behind the one shown and nothing marks that they're there.
 
 ## Terms
 

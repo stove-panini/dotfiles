@@ -6,10 +6,9 @@
 # Usage: main-stacked.rb [ratio]
 #
 # Stacking: main holds one or more windows in the same frame, and only one is
-# shown at a time. Main always keeps at least one window. The layout is built
-# for [tiling.stackbar], which draws main's other windows as cards behind the
-# window shown in main. The stackbar is optional: without it, the layout works
-# the same and the windows behind stay hidden.
+# shown at a time. Main always keeps at least one window. The layout requires
+# [tiling.stackbar], which draws main's other windows as cards behind the
+# window shown in main; without it, stacked windows are invisible.
 #
 # Ratio: main's share of the width, 0.5 unless given. Neither main nor the side
 # gets narrower than Geometry::MIN_WIDTH, or than the widest minimum mimi has
