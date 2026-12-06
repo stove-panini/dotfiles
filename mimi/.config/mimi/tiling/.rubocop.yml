@@ -19,7 +19,8 @@ Metrics/MethodLength:
   Max: 15
   AllowedMethods:
     - initialize
+    - call
 Metrics/CyclomaticComplexity:
-  Max: 10
+  Max: 13
 Metrics/PerceivedComplexity:
   Max: 12

@@ -62,24 +62,20 @@ input into one output:
                     │
                     v
 ┌──────────────────────────────────────┐
-│ Pass.new                             │
-│   read the input and state           │
-│   toggle_float         @floating     │
+│ Pass.new: unpack, read-only after    │
+│   read the input       @was, @kind,  │
+│                        @focused, ... │
 │   areas                @full, @box   │
-│   arrange              @main, @side  │
 └───────────────────┬──────────────────┘
                     v
 ┌──────────────────────────────────────┐
-│ Pass#call                            │
-│   on_stack_step ||     focus         │
-│     focus_after_close                │
-│   on_stack             @main, @side  │
-│   on_unstack           @main, @side  │
-│   on_swap              @main, @side  │
-│   on_move              @side         │
-│   handle_drags         @main, @side, │
-│                        drag_target   │
-│   adjust_ratio         ratio         │
+│ Pass#call: build @next               │
+│   reconcile            @next         │
+│   command handlers     @next, focus  │
+│   change_ratio         @next.ratio   │
+│   drag                 @next, target │
+│   resize               @next.ratio   │
+│   focus_after_close    focus         │
 │   finish               output        │
 └───────────────────┬──────────────────┘
                     v
@@ -93,56 +89,50 @@ hands it back on the next pass for the same display and space.
 ## Reading the input
 
 `initialize` reads every input field the layout uses. mimi sends more, which
-the layout ignores.
+the layout ignores. Nothing it sets changes later in the pass.
 
 | Input | Becomes | Notes |
 |---|---|---|
 | `event.kind` | `@kind` | `window_closed`, `window_focus`, `window_move`, `window_resize`, `command`, and others that just relay out. |
 | `event.name`, `event.args` | `@command`, `@args` | Only for `command` events. |
-| `event.name` and `focused` | `@focused_command` | The command, only when a window here has focus. The commands that act on the focused window read this. |
-| `event.windows`, `event.modifiers` | read by `handle_drags`, `ratio_from_resize` | The dragged windows and the keys held. |
-| `windows` | `@by_number` | Each has `number`, `frame`, `order` (0 is frontmost) and maybe `minSize`, the smallest size the window has accepted. |
-| `focused` | `@focused` | An index into `windows`, turned into a window number. Nil when focus isn't on a tiled window on this display. |
-| `replaced` | `@renames` | `[{was, window}]`, for windows that took another's place, such as a native tab brought to the front. `current_number` follows these. |
-| `state` | `@state`, `@was_*` | Last pass's output state, or `null` the first time. Window numbers are followed through `@renames`. |
-| `display.visible`, `display.index`, `gap` | `@full`, `@box`, `@gap` | See step 1. |
-| `state.floating` | `@floating` | Floating windows still open here. `togglefloat` adds or removes the focused window. mimi's own `unmanaged` input is ignored: it only echoes the last output. |
+| `event.name` and `focused` | `@focused_command` | The command, only when a window here has focus. A floating window takes only `togglefloat`. The commands that act on the focused window read this. |
+| `event.windows`, `event.modifiers` | read by `drag`, `resize` | The dragged windows and the keys held. |
+| `windows` | `@by_id` | Each has `number` (the window ID), `frame`, `order` (0 is frontmost) and maybe `minSize`, the smallest size the window has accepted. |
+| `focused` | `@focused` | An index into `windows`, turned into a window ID. Nil when focus isn't on a tiled window on this display. |
+| `replaced` | `@selected_tab_changes` | `[{was, window}]`. A native tab is a window of its own, so when a tab group's selected tab changes, a new window ID takes the old one's frame. mimi reports any new window of the same app at a gone window's frame this way. `selected_tab_id` follows these. |
+| `state` | `@was` | Last pass's output state as a frozen `State`, or empty the first time. Each window ID is followed to its tab group's selected tab through `selected_tab_id`. mimi's own `unmanaged` input is ignored: it only echoes the last output. |
+| `display.visible`, `display.index`, `gap` | `@full`, `@box`, `@gap` | See below. |
 
-Then it runs the first two steps.
-
-1. **`areas`**: the **full area** is `display.visible` minus the reserved
-   space at each edge.
-   The **box** is the full area minus the gap at each edge.
-2. **`arrange`** rebuilds `@main` and `@side` from the remembered lists, keeping
-   only windows still open and not floating. If main ends up empty, it takes the first side
-   window, else the focused window, else the first window. Windows in neither
-   list are new and go to the bottom of the side.
+**`areas`** works out where windows go. The **full area** is `display.visible`
+minus the reserved space at each edge. The **box** is the full area minus the
+gap at each edge.
 
 ## The steps in `call`
 
-The steps change only `@main` and `@side`. Everything else they produce is a
-return value passed to `finish`. `call` picks the steps that react to this
-pass's event: one command step, or `handle_drags` for a `window_move`. The
-focus, ratio and finish steps run on every pass, since a window can close,
-appear or change size on any event. Each method still checks that it can act,
-for example that the focused window is on the side.
+From `reconcile` on, the pass builds one thing: `@next`, a `State` that
+becomes the output's state. Each step changes `@next` and nothing else. Focus
+and a drag's target are return values passed to `finish`. Each method checks
+that it can act, for example that the focused window is on the side.
 
-3. **Focus.** `on_stack_step` answers `stack_next` and `stack_prev` by stepping
-   through main's stack. Otherwise `focus_after_close` checks whether the
-   window that had focus last pass is gone, and picks the neighbor the file's
-   header describes. Either one gives the window for mimi to focus; nil leaves
-   focus alone. Clicks and other focus changes never reach these: mimi reports
-   them as a `window_focus` pass, which only updates `state.focused`.
-4. **Commands on the focused window.** A `case` on `@focused_command` runs
-   `on_stack`, `on_unstack`, `on_swap` or `on_move`.
-   Focus was picked before them, so no command both moves windows and changes
-   focus. The other commands act where their result is computed: `ratio` in
-   `adjust_ratio`, `togglemax` in `maximize`, `togglefloat` in `initialize`
-   since it changes which windows `arrange` sees. Other commands are ignored
-   while a floating window has focus.
-5. **`handle_drags`** handles side windows dragged with the mouse
-   (`window_move`). It compares each window's center against last pass's line
-   between the columns:
+1. **`reconcile`** starts `@next` from `@was`. Closed windows drop out, and
+   floating windows stay out of main and the side. `togglefloat` adds or
+   removes the focused window from the floating list here, since it changes
+   which windows tile. If main ends up empty, it takes the first side window,
+   else the focused window, else the first window. Windows in neither list are
+   new and go to the bottom of the side. The maximized window stays maximized
+   unless it closed, was floated, or focus moved to another window.
+2. **Commands on the focused window.** A `case` on `@focused_command` runs
+   `stack`, `unstack`, `swap` or `move` on the focused window, or
+   `toggle_max`. It answers `stack_next` and `stack_prev` with `stack_step`,
+   which picks the window to focus instead. No command both moves windows and
+   changes focus. Commands are ignored while a floating window has focus,
+   except `togglefloat`.
+3. **`change_ratio`** handles `ratio`, which doesn't need focus. It widens or
+   narrows main by the amount given, or returns to the base ratio on `reset`.
+   With no side windows it does nothing.
+4. **`drag`** handles side windows dragged with the mouse (`window_move`). It
+   compares each window's center against last pass's line between the columns,
+   and reuses `stack` and `swap`:
 
    | Center landed | Result | `target.action` |
    |---|---|---|
@@ -151,18 +141,24 @@ for example that the focused window is on the side.
    | On the side | moves to the side slot it landed in | `insert` |
 
    It returns the last drag's target. mimi reads `target` only while the mouse
-   button is down, to highlight the window the drag will act on. Drags and
+   button is down, to highlight the window the drag will act on.
+5. **`resize`** handles a dragged column edge (`window_resize`): the ratio
+   comes from the resized window's width, a side window's first. Drags and
    resizes are skipped while a window is maximized, because the frames then
    don't match the layout.
-6. **`adjust_ratio`** starts from last pass's ratio, takes a new one from a
-   resized window's width, then applies a `ratio` command. It clamps the
-   result so neither column is narrower than `MIN_WIDTH` or than its widest
-   window's `minSize`. If both can't fit, the ratio goes halfway between the
-   limits. With no side windows the ratio is left alone.
+6. **`focus_after_close`** runs when no command picked focus. It checks
+   whether the window that had focus last pass is gone, and picks the neighbor
+   the file's header describes. Nil leaves focus alone. Clicks and other focus
+   changes never reach it: mimi reports them as a `window_focus` pass, which
+   only updates `state.focused`.
 
 ## Writing the output
 
-7. **`finish`** places the windows:
+7. **`finish`** settles `@next`, then only reads it. `clamp_ratio` keeps
+   either column from getting narrower than `MIN_WIDTH` or than its widest
+   window's `minSize`. If both can't fit, the ratio goes halfway between the
+   limits. With no side windows the ratio is left alone. `@next.focused`
+   records the new focus, or the current one. Then it places the windows:
 
    | Arrangement | Main | Side |
    |---|---|---|
@@ -172,17 +168,17 @@ for example that the focused window is on the side.
 
    `inner` is the box's width minus one gap. Side windows share the height
    equally; a window whose minimum height is larger overlaps the one below it.
-   `maximize` then puts the `togglemax` window over the full area.
+   The maximized window then goes over the full area.
 8. **`output`** builds the object, rounding frames to whole points:
 
 | Output | From | Notes |
 |---|---|---|
-| `frames` | `@main`, `@side` | `[{number, frame}]`. Main's windows share one frame and come first, then the side top to bottom. |
-| `state` | `@state` | `main`, `side`, `ratio`, `focused`, `maximized`, `floating`. |
-| `focus` | step 3 | Left out when focus shouldn't change. |
-| `stacks` | `@main` | `[{windows, active}]` when main holds two or more windows. `active` is the window shown. |
-| `target` | step 5 | Left out when no drag acted. |
-| `unmanaged` | `@floating` | Left out when empty. mimi stops watching these windows, so dragging one doesn't relayout or show a drop zone. |
+| `frames` | `@next.main`, `@next.side` | `[{number, frame}]`. Main's windows share one frame and come first, then the side top to bottom. |
+| `state` | `@next` | `main`, `side`, `floating`, `ratio`, `focused`, `maximized`. |
+| `focus` | steps 2 and 6 | Left out when focus shouldn't change. |
+| `stacks` | `@next.main` | `[{windows, active}]` when main holds two or more windows. `active` is the window shown. |
+| `target` | step 4 | Left out when no drag acted. |
+| `unmanaged` | `@next.floating` | Left out when empty. mimi stops watching these windows, so dragging one doesn't relayout or show a drop zone. |
 
 When a display has no windows left, the output's state is `null`. The display
 starts over, forgetting its ratio and stack order.
@@ -203,13 +199,13 @@ user runs `mimi tiling cmd stack`:
  "state":{"main":[101],"side":[102,103],"ratio":0.5,"focused":102}}
 ```
 
-`on_stack` moves 102 into main, and 103 fills the side:
+`stack` moves 102 into main, and 103 fills the side:
 
 ```json
 {"frames":[{"number":101,"frame":{"x":10,"y":50,"width":885,"height":1109}},
            {"number":102,"frame":{"x":10,"y":50,"width":885,"height":1109}},
            {"number":103,"frame":{"x":905,"y":50,"width":885,"height":1109}}],
- "state":{"main":[101,102],"side":[103],"ratio":0.5,"focused":102,"maximized":null,"floating":[]},
+ "state":{"main":[101,102],"side":[103],"floating":[],"ratio":0.5,"focused":102,"maximized":null},
  "stacks":[{"windows":[101,102],"active":102}]}
 ```
 

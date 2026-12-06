@@ -64,331 +64,350 @@ Frame = Data.define(:x, :y, :width, :height) do
   def to_points = to_h.transform_values(&:round)
 end
 
-# One pass over one display's input: setup in initialize, the steps in call
+# The layout's memory between passes, as saved in the output's state
+State = Struct.new(:main, :side, :floating, :ratio, :focused, :maximized)
+
+# One pass over one display's input: the input read in initialize, the next
+# state built and printed in call
 class Pass
-  # Narrowest a column may get, in points, unless an app's minimum overrides it
+  # Narrowest a column may get, in points
   MIN_WIDTH = 500
   # The display edges, in the order Frame#inset takes them
   EDGES = %i[top right bottom left].freeze
 
-  # Read the input and restore the areas, main and the side
+  # Read the input and last pass's state; nothing here changes after
   # input: one display's layout input
-  # base_ratio: the ratio from the command line, used first and on `ratio reset`
-  # reserved: points kept clear at each edge, from the command line
+  # base_ratio: the ratio of main vs side (script arg)
+  # reserved: points kept clear at each edge of the display (script args)
   def initialize(input, base_ratio, reserved)
     @input = input
     @base_ratio = base_ratio
     @reserved = reserved
 
-    # What happened: the event, and for commands the name and arguments
+    # What happened: the event or command
     @event = input[:event]
     @kind = @event[:kind]
     @command = @event[:name] if @kind == 'command'
     @args = @event.fetch(:args, [])
 
-    # The open windows and focus. Focused-window commands need focus here.
-    @by_number = input[:windows].to_h { [it[:number], it] }
+    # The open windows and focus
+    @by_id = input[:windows].to_h { [it[:number], it] }
     @focused = input[:windows][input[:focused]][:number] unless input[:focused].negative?
-    @focused_command = @command if @focused
 
-    # Last pass's state, with replaced windows followed to their new numbers
-    @state = input[:state] || {}
-    @renames = input.fetch(:replaced, []).to_h { [it[:was], it[:window]] }
-    @was_main = @state.fetch(:main, []).map { current_number(it) }
-    @was_side = @state.fetch(:side, []).map { current_number(it) }
-    @was_focused = current_number(@state[:focused])
-    @was_maximized = current_number(@state[:maximized])
-    @was_ratio = @state.fetch(:ratio, base_ratio)
+    # Last pass's state
+    state = input[:state] || {}
+    # Native tabs are windows of their own with their own window IDs. When an
+    # active tab changes, mimi reports the old window ID as "replaced".
+    @selected_tab_changes = input.fetch(:replaced, []).to_h { [it[:was], it[:window]] }
+    @was = State.new(
+      main: state.fetch(:main, []).map { selected_tab_id(it) },
+      side: state.fetch(:side, []).map { selected_tab_id(it) },
+      floating: state.fetch(:floating, []).map { selected_tab_id(it) },
+      ratio: state.fetch(:ratio, base_ratio),
+      focused: selected_tab_id(state[:focused]),
+      maximized: selected_tab_id(state[:maximized])
+    ).freeze
 
-    # Floating windows stay open but out of main and the side
-    @floating = @state.fetch(:floating, []).map { current_number(it) }.select { open?(it) }
-    toggle_float if @focused_command == 'togglefloat'
-    # Other commands act only on tiled windows
-    @focused_command = nil if @floating.include?(@focused)
+    # Commands on the focused window; a floating one takes only togglefloat
+    floats = @was.floating.include?(@focused)
+    @focused_command = @command if @focused && (!floats || @command == 'togglefloat')
 
-    # Steps 1-2: the areas to tile in, and main and the side rebuilt from state
+    # The areas to tile in
     @gap = (input[:gap] || 0).to_f
     @full, @box = areas
-    @main, @side = arrange
   end
 
-  # Run each step in order; returns the layout output
+  # Build the next state from the event, then the output from it
   def call
     # An empty display resets to the base ratio
-    return output([], nil) if @by_number.empty?
+    return output({}, nil) if @by_id.empty?
 
-    focus = on_stack_step || focus_after_close
-    # `ratio` and `togglemax` act in adjust_ratio and maximize
+    @next = reconcile
+    # `togglefloat` acts in reconcile, since it changes which windows tile
     case @focused_command
-    when 'stack' then on_stack
-    when 'unstack' then on_unstack
-    when 'swap' then on_swap
-    when 'move' then on_move
+    when 'stack' then stack(@focused)
+    when 'unstack' then unstack
+    when 'swap' then swap(@focused)
+    when 'move' then move
+    when 'stack_next' then focus = stack_step(1)
+    when 'stack_prev' then focus = stack_step(-1)
+    when 'togglemax' then toggle_max
     end
-    drag_target = handle_drags if @kind == 'window_move'
-    ratio = adjust_ratio
-    finish(focus, drag_target, ratio)
+    change_ratio if @command == 'ratio'
+    target = drag if @kind == 'window_move'
+    resize if @kind == 'window_resize'
+    focus ||= focus_after_close
+    finish(focus, target)
   end
 
   private
 
-  # ==========================================================================
+  # ===========================================================================
   # SETUP
-  # ==========================================================================
+  # ===========================================================================
 
-  # Work out the full area (minus reserved space) and the box (minus the gap too)
+  # Work out the full area (minus reserved space) and box (minus the gap too)
   def areas
     edges = EDGES.map { @reserved.fetch(it, 0.0) }
     full = Frame.from(@input[:display][:visible]).inset(*edges)
     [full, full.inset(@gap, @gap, @gap, @gap)]
   end
 
-  # Rebuild main and the side from state, dropping closed windows.
+  # ===========================================================================
+  # RECONCILE
+  # ===========================================================================
+
+  # Start the next state from last pass's, dropping closed windows.
   # An emptied main takes the first side window; new windows join the side.
-  def arrange
-    numbers = @by_number.keys - @floating
-    main = @was_main & numbers
-    side = @was_side & numbers
-    focused = @focused unless @floating.include?(@focused)
-    main = [side.first || focused || numbers.first].compact if main.empty?
+  def reconcile
+    floating = @was.floating.select { open?(it) }
+    if @focused_command == 'togglefloat'
+      floating = floating.include?(@focused) ? floating - [@focused] : floating + [@focused]
+    end
+    ids = @by_id.keys - floating
+    main = @was.main & ids
+    side = @was.side & ids
+    focused = @focused unless floating.include?(@focused)
+    main = [side.first || focused || ids.first].compact if main.empty?
     side -= main
-    new = numbers - main - side
-    [main, side + new]
+    new = ids - main - side
+    State.new(main:, side: side + new, floating:, ratio: @was.ratio,
+              maximized: kept_maximized(ids))
   end
 
-  # ==========================================================================
-  # STEPS
-  # ==========================================================================
-
-  # Step through main's stack for `stack_next` or `stack_prev`
-  def on_stack_step
-    step = { 'stack_next' => 1, 'stack_prev' => -1 }[@focused_command]
-    return unless step && @main.size > 1
-
-    from = @main.include?(@focused) ? @focused : stack_shown(@main)
-    @main[(@main.index(from) + step) % @main.size]
-  end
-
-  # Pick a neighbor of the closed focused window; nil leaves focus alone
-  def focus_after_close
-    gone = @was_focused
-    return if gone.nil? || open?(gone)
-    # The window moved off this display, taking focus with it
-    return if @kind != 'window_closed' && @focused.nil?
-
-    if (at = @was_side.index(gone))
-      # Nearest first: the windows below it, then the ones above
-      below = @was_side[(at + 1)..]
-      above = @was_side[...at].reverse
-      # Main when the side is now empty
-      (below + above).find { @side.include?(it) } || stack_shown(@main)
-    elsif (at = @was_main.index(gone))
-      # The rest of main's stack in order, from the window after it
-      rest = @was_main[(at + 1)..] + @was_main[...at]
-      # An emptied main took the first side window in arrange
-      rest.find { @main.include?(it) } || @main.first
-    end
-  end
-
-  # Move the focused side window into main (`stack`)
-  def on_stack
-    stack_add(@focused) if @side.include?(@focused)
-  end
-
-  # Move the focused main window to the side's bottom (`unstack`)
-  def on_unstack
-    @side << @main.delete(@focused) if @main.include?(@focused) && @main.size > 1
-  end
-
-  # Trade the focused side window with the window shown in main (`swap`)
-  def on_swap
-    swap(@focused, stack_shown(@main)) if @side.include?(@focused)
-  end
-
-  # Move the focused side window up or down one place (`move up`, `move down`)
-  def on_move
-    return unless @side.include?(@focused)
-
-    at = @side.index(@focused)
-    to = at + { 'up' => -1, 'down' => 1 }.fetch(@args.first, 0)
-    @side[at], @side[to] = @side[to], @side[at] if to.between?(0, @side.size - 1)
-  end
-
-  # Act on dragged side windows; returns the last drag's target, or nil
-  def handle_drags
-    return unless dragging?
-
-    # The line between main and the side is last pass's
-    boundary = @box.x + (inner * @was_ratio)
-    @event.fetch(:windows, []).filter_map do |number|
-      next unless @side.include?(number)
-
-      center_x, center_y = frame_of(number).center
-      center_x < boundary ? drag_to_main(number) : drag_to_side(number, center_y)
-    end.last
-  end
-
-  # Work out the ratio: remembered, dragged or commanded, then clamped
-  def adjust_ratio
-    return @was_ratio if @side.empty?
-
-    ratio = ratio_from_resize || @was_ratio
-    if @command == 'ratio' && @args.first == 'reset'
-      ratio = @base_ratio
-    elsif @command == 'ratio'
-      ratio += Float(@args.first, exception: false).to_f
-    end
-    low = min_column_width(@main) / inner
-    high = 1 - (min_column_width(@side) / inner)
-    # Both minimums do not fit: split the shortfall evenly
-    low = high = (low + high) / 2 if low > high
-    ratio.clamp(low, high)
-  end
-
-  # Place every window, apply togglemax, save state, and build the output
-  # focus: the window to focus, or nil
-  # drag_target: the window a drag acted on, as {window, action}, or nil
-  # ratio: main's share of the width
-  def finish(focus, drag_target, ratio)
-    main_width = (inner * ratio).round
-    frames = @main.map { [it, main_frame(main_width)] } + side_frames(main_width)
-    maximized = maximize
-    frames = frames.map { |number, frame| [number, number == maximized ? @full : frame] }
-
-    @state.update(main: @main, side: @side, ratio:, focused: focus || @focused, maximized:)
-    @state[:floating] = @floating
-    stacks = @main.size > 1 ? [{ windows: @main.dup, active: stack_shown(@main, focus) }] : []
-    output(frames, @state, focus:, stacks:, target: drag_target)
-  end
-
-  # ==========================================================================
-  # HELPERS
-  # ==========================================================================
-
-  # Lookups
-  # --------------------------------------------------------------------------
-  # Follow a replaced window, such as a native tab, to its new number
-  def current_number(number) = @renames.fetch(number, number)
-
-  # Check whether a window is open on this display
-  def open?(number) = @by_number.key?(number)
-
-  # Look up a window's frame as mimi sent it
-  def frame_of(number) = Frame.from(@by_number[number][:frame])
-
-  # Look up a window's learned minimum width, 0 when unknown
-  def min_width(number) = @by_number[number].dig(:minSize, :width).to_f
-
-  # Pick a stack's shown window: about to focus, else focused, else frontmost
-  def stack_shown(stack, focus = nil)
-    [focus, @focused].find { stack.include?(it) } || stack.min_by { @by_number[it][:order] || 0 }
-  end
-
-  # Layout
-  # --------------------------------------------------------------------------
-  # Measure the width main and the side share, the gap between them excluded
-  def inner = @box.width - @gap
-
-  # Find a column's narrowest width: MIN_WIDTH or its widest window minimum
-  def min_column_width(numbers) = [MIN_WIDTH, *numbers.map { min_width(it) }].max
-
-  # Float the focused window, or tile it again if it floats (`togglefloat`)
-  def toggle_float
-    if @floating.include?(@focused)
-      @floating.delete(@focused)
-    else
-      @floating << @focused
-    end
-  end
-
-  # Add a side window into main's stack
-  def stack_add(number) = @main << @side.delete(number)
-
-  # Trade a side window with out, a window in main
-  def swap(number, out)
-    @side[@side.index(number)] = out
-    @main[@main.index(out)] = number
-  end
-
-  # Check whether drags act; a maximized window's frame isn't the layout
-  def dragging? = !@side.empty? && !open?(@was_maximized)
-
-  # Swap a window dragged to main if shift is held, else stack; returns target
-  def drag_to_main(number)
-    out = stack_shown(@main)
-    action = @event.fetch(:modifiers, []).include?('shift') ? 'swap' : 'stack'
-    action == 'stack' ? stack_add(number) : swap(number, out)
-    { window: out, action: }
-  end
-
-  # Move a window dragged within the side to its slot; nil if it didn't move
-  def drag_to_side(number, center_y)
-    # The slot the center is in, counting the gap below a slot as part of it
-    at = ((center_y - @box.y) / (side_height + @gap)).floor.clamp(0, @side.size - 1)
-    return if @side[at] == number
-
-    target = { window: @side[at], action: 'insert' }
-    @side.delete(number)
-    @side.insert(at, number)
-    target
-  end
-
-  # Read the ratio off a dragged edge, side window first; nil when none
-  def ratio_from_resize
-    return unless @kind == 'window_resize' && dragging?
-
-    dragged = @event.fetch(:windows, [])
-    if (number = dragged.find { @side.include?(it) })
-      1 - (frame_of(number).width / inner)
-    elsif (number = dragged.find { @main.include?(it) })
-      frame_of(number).width / inner
-    end
-  end
-
-  # Find main's frame: its part of the box, the whole box, or the full area
-  def main_frame(main_width)
-    if @side.any?
-      @box.with(width: main_width)
-    elsif @main.size == 1
-      @full
-    else
-      @box
-    end
-  end
-
-  # Stack the side's frames top to bottom, right of main
-  def side_frames(main_width)
-    @side.each_with_index.map do |number, at|
-      y = @box.y + (at * (side_height + @gap))
-      [number, Frame.new(x: @box.x + main_width + @gap, y:, width: inner - main_width, height: side_height)]
-    end
-  end
-
-  # Divide the box's height evenly among the side's windows
-  def side_height = (@box.height - (@gap * (@side.size - 1))) / @side.size
-
-  # Find the window togglemax fills the display with, or nil.
-  # It ends on the command again, a close, or focus moving to another window.
-  def maximize
-    current = @was_maximized
-    if @focused_command == 'togglemax'
-      # The maximized window toggles off; any other takes over
-      return current == @focused ? nil : @focused
-    end
-    # It closed or was floated
-    return unless (@main + @side).include?(current)
+  # Keep last pass's maximized window unless it closed, floats, or lost focus
+  def kept_maximized(tiled)
+    current = @was.maximized
+    return unless tiled.include?(current)
     # Focus moved to another window here
     return if @kind == 'window_focus' && @focused && @focused != current
 
     current
   end
 
+  # ===========================================================================
+  # HANDLERS
+  # ===========================================================================
+
+  # Pick the next window in main's stack, or the previous for a step of -1
+  def stack_step(step)
+    return unless @next.main.size > 1
+
+    from = stack_shown(@next.main)
+    @next.main[(@next.main.index(from) + step) % @next.main.size]
+  end
+
+  # Move a side window into main's stack (`stack`, a drag to main)
+  def stack(id)
+    return unless @next.side.include?(id)
+
+    @next.side.delete(id)
+    @next.main << id
+  end
+
+  # Move the focused window in main to the side's bottom (`unstack`)
+  def unstack
+    return unless @next.main.include?(@focused) && @next.main.size > 1
+
+    @next.main.delete(@focused)
+    @next.side << @focused
+  end
+
+  # Trade a side window with the window shown in main (`swap`, a shift-drag)
+  def swap(id)
+    return unless @next.side.include?(id)
+
+    out = stack_shown(@next.main)
+    @next.side[@next.side.index(id)] = out
+    @next.main[@next.main.index(out)] = id
+  end
+
+  # Move the focused side window up or down one place (`move up`, `move down`)
+  def move
+    return unless @next.side.include?(@focused)
+
+    at = @next.side.index(@focused)
+    to = at + { 'up' => -1, 'down' => 1 }.fetch(@args.first, 0)
+    @next.side[at], @next.side[to] = @next.side[to], @next.side[at] if to.between?(0, @next.side.size - 1)
+  end
+
+  # Fill the display with the focused window, or stop if it does (`togglemax`)
+  def toggle_max
+    @next.maximized = @was.maximized == @focused ? nil : @focused
+  end
+
+  # Widen or narrow main, or return to the base ratio (`ratio`)
+  def change_ratio
+    return if @next.side.empty?
+
+    if @args.first == 'reset'
+      @next.ratio = @base_ratio
+    else
+      @next.ratio += Float(@args.first, exception: false).to_f
+    end
+  end
+
+  # Act on dragged side windows; returns the last drag's target, or nil
+  def drag
+    return unless dragging?
+
+    # The line between main and the side is last pass's
+    boundary = @box.x + (inner * @was.ratio)
+    @event.fetch(:windows, []).filter_map do |id|
+      next unless @next.side.include?(id)
+
+      center_x, center_y = frame_of(id).center
+      center_x < boundary ? drag_to_main(id) : drag_to_side(id, center_y)
+    end.last
+  end
+
+  # Swap a window dragged to main if shift is held, else stack; returns target
+  def drag_to_main(id)
+    out = stack_shown(@next.main)
+    if @event.fetch(:modifiers, []).include?('shift')
+      swap(id)
+      { window: out, action: 'swap' }
+    else
+      stack(id)
+      { window: out, action: 'stack' }
+    end
+  end
+
+  # Move a window dragged within the side to its slot; nil if it didn't move
+  def drag_to_side(id, center_y)
+    # The slot the center is in, counting the gap below a slot as part of it
+    at = ((center_y - @box.y) / (side_height + @gap)).floor.clamp(0, @next.side.size - 1)
+    return if @next.side[at] == id
+
+    target = { window: @next.side[at], action: 'insert' }
+    @next.side.delete(id)
+    @next.side.insert(at, id)
+    target
+  end
+
+  # Take the ratio from a dragged edge, side window first
+  def resize
+    return unless dragging?
+
+    dragged = @event.fetch(:windows, [])
+    if (id = dragged.find { @next.side.include?(it) })
+      @next.ratio = 1 - (frame_of(id).width / inner)
+    elsif (id = dragged.find { @next.main.include?(it) })
+      @next.ratio = frame_of(id).width / inner
+    end
+  end
+
+  # Pick a neighbor of the closed focused window; nil leaves focus alone
+  def focus_after_close
+    gone = @was.focused
+    return if gone.nil? || open?(gone)
+    # The window moved off this display, taking focus with it
+    return if @kind != 'window_closed' && @focused.nil?
+
+    if (at = @was.side.index(gone))
+      # Nearest first: the windows below it, then the ones above
+      below = @was.side[(at + 1)..]
+      above = @was.side[...at].reverse
+      # Main when the side is now empty
+      (below + above).find { @next.side.include?(it) } || stack_shown(@next.main)
+    elsif (at = @was.main.index(gone))
+      # The rest of main's stack in order, from the window after it
+      rest = @was.main[(at + 1)..] + @was.main[...at]
+      # An emptied main took the first side window in reconcile
+      rest.find { @next.main.include?(it) } || @next.main.first
+    end
+  end
+
+  # ===========================================================================
+  # OUTPUT
+  # ===========================================================================
+
+  # Settle the ratio and focus, place every window, and build the output
+  # focus: the window to focus, or nil
+  # target: the window a drag acted on, as {window, action}, or nil
+  def finish(focus, target)
+    clamp_ratio
+    @next.focused = focus || @focused
+    main_width = (inner * @next.ratio).round
+    frames = @next.main.to_h { [it, main_frame(main_width)] }.merge(side_frames(main_width))
+    frames[@next.maximized] = @full if @next.maximized
+
+    stacks = @next.main.size > 1 ? [{ windows: @next.main.dup, active: stack_shown(@next.main, focus) }] : []
+    output(frames, @next.to_h, focus:, stacks:, target:, unmanaged: @next.floating.sort)
+  end
+
+  # Clamp the ratio so neither column is narrower than its minimum
+  def clamp_ratio
+    return if @next.side.empty?
+
+    low = min_column_width(@next.main) / inner
+    high = 1 - (min_column_width(@next.side) / inner)
+    # Both minimums do not fit: split the shortfall evenly
+    low = high = (low + high) / 2 if low > high
+    @next.ratio = @next.ratio.clamp(low, high)
+  end
+
+  # Find main's frame: its part of the box, the whole box, or the full area
+  def main_frame(main_width)
+    if @next.side.any?
+      @box.with(width: main_width)
+    elsif @next.main.size == 1
+      @full
+    else
+      @box
+    end
+  end
+
+  # Stack the side's frames top to bottom, right of main, keyed by window ID
+  def side_frames(main_width)
+    @next.side.each_with_index.to_h do |id, at|
+      y = @box.y + (at * (side_height + @gap))
+      [id, Frame.new(x: @box.x + main_width + @gap, y:, width: inner - main_width, height: side_height)]
+    end
+  end
+
+  # Divide the box's height evenly among the side's windows
+  def side_height = (@box.height - (@gap * (@next.side.size - 1))) / @next.side.size
+
   # Build the output object, rounding frames and leaving out empty extras
   def output(frames, state, **extra)
-    extra[:unmanaged] = @floating.sort
-    { frames: frames.map { |number, frame| { number:, frame: frame.to_points } },
+    { frames: frames.map { |id, frame| { number: id, frame: frame.to_points } },
       state:, **extra.reject { |_, value| value.nil? || value == [] } }
   end
+
+  # ===========================================================================
+  # HELPERS
+  # ===========================================================================
+
+  # Lookups
+  # ---------------------------------------------------------------------------
+  # Find the window ID of the tab now selected in a window's tab group
+  def selected_tab_id(id) = @selected_tab_changes.fetch(id, id)
+
+  # Check whether a window is open on this display
+  def open?(id) = @by_id.key?(id)
+
+  # Look up a window's frame as mimi sent it
+  def frame_of(id) = Frame.from(@by_id[id][:frame])
+
+  # Look up a window's learned minimum width, 0 when unknown
+  def min_width(id) = @by_id[id].dig(:minSize, :width).to_f
+
+  # Pick a stack's shown window: about to focus, else focused, else frontmost
+  def stack_shown(stack, focus = nil)
+    [focus, @focused].find { stack.include?(it) } || stack.min_by { @by_id[it][:order] || 0 }
+  end
+
+  # Layout
+  # ---------------------------------------------------------------------------
+  # Measure the width main and the side share, the gap between them excluded
+  def inner = @box.width - @gap
+
+  # Find a column's narrowest width: MIN_WIDTH or its widest window minimum
+  def min_column_width(ids) = [MIN_WIDTH, *ids.map { min_width(it) }].max
+
+  # Check whether drags act; a maximized window's frame isn't the layout
+  def dragging? = !@next.side.empty? && !open?(@was.maximized)
 end
 
 # Runs the layout: per input line from mimi, or once from a terminal
