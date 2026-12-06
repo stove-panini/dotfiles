@@ -8,19 +8,23 @@ AllCops:
 Style/OneClassPerFile:
   Enabled: false
 
-# Frame arithmetic inflates ABC counts without adding complexity
+# Repeated state reads inflate ABC counts; the length and complexity cops
+# already limit method size
 Metrics/AbcSize:
   Enabled: false
 # A layout is one class by design; size is judged per method
 Metrics/ClassLength:
   Enabled: false
-# Layout steps are dense frame arithmetic!
 Metrics/MethodLength:
   Max: 15
   AllowedMethods:
     - initialize
     - call
 Metrics/CyclomaticComplexity:
-  Max: 13
+  Max: 10
+  AllowedMethods:
+    - call
 Metrics/PerceivedComplexity:
-  Max: 12
+  Max: 10
+  AllowedMethods:
+    - call
