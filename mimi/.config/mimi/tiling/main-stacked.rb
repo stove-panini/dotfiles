@@ -80,9 +80,7 @@ class Pass
   # base_ratio: the ratio of main vs side (script arg)
   # reserved: points kept clear at each edge of the display (script args)
   def initialize(input, base_ratio, reserved)
-    @input = input
     @base_ratio = base_ratio
-    @reserved = reserved
 
     # What happened: the event or command
     @event = input[:event]
@@ -112,15 +110,18 @@ class Pass
     floats = @was.floating.include?(@focused)
     @focused_command = @command if @focused && (!floats || @command == 'togglefloat')
 
-    # The areas to tile in
+    # The usable area is the visible area minus reserved space; the content
+    # area is the usable area minus the gap at each edge
     @gap = (input[:gap] || 0).to_f
-    @full, @box = areas
+    edges = EDGES.map { reserved.fetch(it, 0.0) }
+    @usable = Frame.from(input[:display][:visible]).inset(*edges)
+    @content = @usable.inset(@gap, @gap, @gap, @gap)
   end
 
   # Build the next state from the event, then the output from it
   def call
     # An empty display resets to the base ratio
-    return output({}, nil) if @by_id.empty?
+    return { frames: [], state: nil } if @by_id.empty?
 
     @next = reconcile
     # `togglefloat` acts in reconcile, since it changes which windows tile
@@ -141,17 +142,6 @@ class Pass
   end
 
   private
-
-  # ===========================================================================
-  # SETUP
-  # ===========================================================================
-
-  # Work out the full area (minus reserved space) and box (minus the gap too)
-  def areas
-    edges = EDGES.map { @reserved.fetch(it, 0.0) }
-    full = Frame.from(@input[:display][:visible]).inset(*edges)
-    [full, full.inset(@gap, @gap, @gap, @gap)]
-  end
 
   # ===========================================================================
   # RECONCILE
@@ -252,7 +242,7 @@ class Pass
     return unless dragging?
 
     # The line between main and the side is last pass's
-    boundary = @box.x + (inner * @was.ratio)
+    boundary = @content.x + (inner * @was.ratio)
     @event.fetch(:windows, []).filter_map do |id|
       next unless @next.side.include?(id)
 
@@ -276,7 +266,7 @@ class Pass
   # Move a window dragged within the side to its slot; nil if it didn't move
   def drag_to_side(id, center_y)
     # The slot the center is in, counting the gap below a slot as part of it
-    at = ((center_y - @box.y) / (side_height + @gap)).floor.clamp(0, @next.side.size - 1)
+    at = ((center_y - @content.y) / (side_height + @gap)).floor.clamp(0, @next.side.size - 1)
     return if @next.side[at] == id
 
     target = { window: @next.side[at], action: 'insert' }
@@ -330,10 +320,18 @@ class Pass
     @next.focused = focus || @focused
     main_width = (inner * @next.ratio).round
     frames = @next.main.to_h { [it, main_frame(main_width)] }.merge(side_frames(main_width))
-    frames[@next.maximized] = @full if @next.maximized
+    frames[@next.maximized] = @usable if @next.maximized
 
-    stacks = @next.main.size > 1 ? [{ windows: @next.main.dup, active: stack_shown(@next.main, focus) }] : []
-    output(frames, @next.to_h, focus:, stacks:, target:, unmanaged: @next.floating.sort)
+    # Frames rounded to whole points; optional fields only when set
+    output = {
+      frames: frames.map { |id, frame| { number: id, frame: frame.to_points } },
+      state: @next.to_h
+    }
+    output[:focus] = focus if focus
+    output[:stacks] = [{ windows: @next.main.dup, active: stack_shown(@next.main, focus) }] if @next.main.size > 1
+    output[:target] = target if target
+    output[:unmanaged] = @next.floating.sort if @next.floating.any?
+    output
   end
 
   # Clamp the ratio so neither column is narrower than its minimum
@@ -347,33 +345,27 @@ class Pass
     @next.ratio = @next.ratio.clamp(low, high)
   end
 
-  # Find main's frame: its part of the box, the whole box, or the full area
+  # Find main's frame: part of the content area, all of it, or the usable area
   def main_frame(main_width)
     if @next.side.any?
-      @box.with(width: main_width)
+      @content.with(width: main_width)
     elsif @next.main.size == 1
-      @full
+      @usable
     else
-      @box
+      @content
     end
   end
 
   # Stack the side's frames top to bottom, right of main, keyed by window ID
   def side_frames(main_width)
     @next.side.each_with_index.to_h do |id, at|
-      y = @box.y + (at * (side_height + @gap))
-      [id, Frame.new(x: @box.x + main_width + @gap, y:, width: inner - main_width, height: side_height)]
+      y = @content.y + (at * (side_height + @gap))
+      [id, Frame.new(x: @content.x + main_width + @gap, y:, width: inner - main_width, height: side_height)]
     end
   end
 
-  # Divide the box's height evenly among the side's windows
-  def side_height = (@box.height - (@gap * (@next.side.size - 1))) / @next.side.size
-
-  # Build the output object, rounding frames and leaving out empty extras
-  def output(frames, state, **extra)
-    { frames: frames.map { |id, frame| { number: id, frame: frame.to_points } },
-      state:, **extra.reject { |_, value| value.nil? || value == [] } }
-  end
+  # Divide the content area's height evenly among the side's windows
+  def side_height = (@content.height - (@gap * (@next.side.size - 1))) / @next.side.size
 
   # ===========================================================================
   # HELPERS
@@ -401,7 +393,7 @@ class Pass
   # Layout
   # ---------------------------------------------------------------------------
   # Measure the width main and the side share, the gap between them excluded
-  def inner = @box.width - @gap
+  def inner = @content.width - @gap
 
   # Find a column's narrowest width: MIN_WIDTH or its widest window minimum
   def min_column_width(ids) = [MIN_WIDTH, *ids.map { min_width(it) }].max
