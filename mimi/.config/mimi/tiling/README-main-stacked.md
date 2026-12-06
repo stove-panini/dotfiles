@@ -64,6 +64,7 @@ input into one output:
 ┌──────────────────────────────────────┐
 │ Pass.new                             │
 │   read the input and state           │
+│   toggle_float         @floating     │
 │   areas                @full, @box   │
 │   arrange              @main, @side  │
 └───────────────────┬──────────────────┘
@@ -105,7 +106,7 @@ the layout ignores.
 | `replaced` | `@renames` | `[{was, window}]`, for windows that took another's place, such as a native tab brought to the front. `current_number` follows these. |
 | `state` | `@state`, `@was_*` | Last pass's output state, or `null` the first time. Window numbers are followed through `@renames`. |
 | `display.visible`, `display.index`, `gap` | `@full`, `@box`, `@gap` | See step 1. |
-| `unmanaged` | read by `output` | Windows mimi won't tile, passed back sorted. |
+| `state.floating` | `@floating` | Floating windows still open here. `togglefloat` adds or removes the focused window. mimi's own `unmanaged` input is ignored: it only echoes the last output. |
 
 Then it runs the first two steps.
 
@@ -113,7 +114,7 @@ Then it runs the first two steps.
    space at each edge.
    The **box** is the full area minus the gap at each edge.
 2. **`arrange`** rebuilds `@main` and `@side` from the remembered lists, keeping
-   only windows still open. If main ends up empty, it takes the first side
+   only windows still open and not floating. If main ends up empty, it takes the first side
    window, else the focused window, else the first window. Windows in neither
    list are new and go to the bottom of the side.
 
@@ -136,7 +137,9 @@ for example that the focused window is on the side.
    `on_stack`, `on_unstack`, `on_swap` or `on_move`.
    Focus was picked before them, so no command both moves windows and changes
    focus. The other commands act where their result is computed: `ratio` in
-   `adjust_ratio`, `togglemax` in `maximize`.
+   `adjust_ratio`, `togglemax` in `maximize`, `togglefloat` in `initialize`
+   since it changes which windows `arrange` sees. Other commands are ignored
+   while a floating window has focus.
 5. **`handle_drags`** handles side windows dragged with the mouse
    (`window_move`). It compares each window's center against last pass's line
    between the columns:
@@ -175,11 +178,11 @@ for example that the focused window is on the side.
 | Output | From | Notes |
 |---|---|---|
 | `frames` | `@main`, `@side` | `[{number, frame}]`. Main's windows share one frame and come first, then the side top to bottom. |
-| `state` | `@state` | `main`, `side`, `ratio`, `focused`, `maximized`. |
+| `state` | `@state` | `main`, `side`, `ratio`, `focused`, `maximized`, `floating`. |
 | `focus` | step 3 | Left out when focus shouldn't change. |
 | `stacks` | `@main` | `[{windows, active}]` when main holds two or more windows. `active` is the window shown. |
 | `target` | step 5 | Left out when no drag acted. |
-| `unmanaged` | input | Left out when empty. |
+| `unmanaged` | `@floating` | Left out when empty. mimi stops watching these windows, so dragging one doesn't relayout or show a drop zone. |
 
 When a display has no windows left, the output's state is `null`. The display
 starts over, forgetting its ratio and stack order.
@@ -206,7 +209,7 @@ user runs `mimi tiling cmd stack`:
 {"frames":[{"number":101,"frame":{"x":10,"y":50,"width":885,"height":1109}},
            {"number":102,"frame":{"x":10,"y":50,"width":885,"height":1109}},
            {"number":103,"frame":{"x":905,"y":50,"width":885,"height":1109}}],
- "state":{"main":[101,102],"side":[103],"ratio":0.5,"focused":102,"maximized":null},
+ "state":{"main":[101,102],"side":[103],"ratio":0.5,"focused":102,"maximized":null,"floating":[]},
  "stacks":[{"windows":[101,102],"active":102}]}
 ```
 

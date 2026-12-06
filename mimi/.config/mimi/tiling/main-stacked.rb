@@ -35,6 +35,8 @@
 #   ratio reset     return to the ratio given on the command line
 #   togglemax       fill the display with the focused window until toggled off
 #                   or focus moves
+#   togglefloat     leave the focused window untiled where it is, or tile it
+#                   again at the bottom of the side
 #
 # Mouse (with tiling.relayout_on_drag):
 #   drag the edge between main and the side   set the ratio
@@ -98,6 +100,12 @@ class Pass
     @was_maximized = current_number(@state[:maximized])
     @was_ratio = @state.fetch(:ratio, base_ratio)
 
+    # Floating windows stay open but out of main and the side
+    @floating = @state.fetch(:floating, []).map { current_number(it) }.select { open?(it) }
+    toggle_float if @focused_command == 'togglefloat'
+    # Other commands act only on tiled windows
+    @focused_command = nil if @floating.include?(@focused)
+
     # Steps 1-2: the areas to tile in, and main and the side rebuilt from state
     @gap = (input[:gap] || 0).to_f
     @full, @box = areas
@@ -138,10 +146,11 @@ class Pass
   # Rebuild main and the side from state, dropping closed windows.
   # An emptied main takes the first side window; new windows join the side.
   def arrange
-    numbers = @by_number.keys
+    numbers = @by_number.keys - @floating
     main = @was_main & numbers
     side = @was_side & numbers
-    main = [side.first || @focused || numbers.first].compact if main.empty?
+    focused = @focused unless @floating.include?(@focused)
+    main = [side.first || focused || numbers.first].compact if main.empty?
     side -= main
     new = numbers - main - side
     [main, side + new]
@@ -247,6 +256,7 @@ class Pass
     frames = frames.map { |number, frame| [number, number == maximized ? @full : frame] }
 
     @state.update(main: @main, side: @side, ratio:, focused: focus || @focused, maximized:)
+    @state[:floating] = @floating
     stacks = @main.size > 1 ? [{ windows: @main.dup, active: stack_shown(@main, focus) }] : []
     output(frames, @state, focus:, stacks:, target: drag_target)
   end
@@ -281,6 +291,15 @@ class Pass
 
   # Find a column's narrowest width: MIN_WIDTH or its widest window minimum
   def min_column_width(numbers) = [MIN_WIDTH, *numbers.map { min_width(it) }].max
+
+  # Float the focused window, or tile it again if it floats (`togglefloat`)
+  def toggle_float
+    if @floating.include?(@focused)
+      @floating.delete(@focused)
+    else
+      @floating << @focused
+    end
+  end
 
   # Add a side window into main's stack
   def stack_add(number) = @main << @side.delete(number)
@@ -356,7 +375,8 @@ class Pass
       # The maximized window toggles off; any other takes over
       return current == @focused ? nil : @focused
     end
-    return unless open?(current)
+    # It closed or was floated
+    return unless (@main + @side).include?(current)
     # Focus moved to another window here
     return if @kind == 'window_focus' && @focused && @focused != current
 
@@ -365,7 +385,7 @@ class Pass
 
   # Build the output object, rounding frames and leaving out empty extras
   def output(frames, state, **extra)
-    extra[:unmanaged] = @input.fetch(:unmanaged, []).sort
+    extra[:unmanaged] = @floating.sort
     { frames: frames.map { |number, frame| { number:, frame: frame.to_points } },
       state:, **extra.reject { |_, value| value.nil? || value == [] } }
   end

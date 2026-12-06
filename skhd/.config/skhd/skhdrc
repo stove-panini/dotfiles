@@ -19,6 +19,7 @@ rcmd- tab : @focus("")
 # ==== TILING (master-stacked.py commands) ====
 rcmd- return : @tile("cmd swap")
 rcmd- f : @tile("cmd togglemax")
+rcmd+ shift - f : @tile("cmd togglefloat")
 rcmd- $equal : @tile("cmd ratio +0.05")
 rcmd- $minus : @tile("cmd ratio -0.05")
 rcmd+ shift - $equal : @tile("cmd ratio reset")
