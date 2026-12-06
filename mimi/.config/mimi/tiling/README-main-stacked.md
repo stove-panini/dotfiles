@@ -342,6 +342,48 @@ echo '{"event":{"kind":"relayout"}, ...}' | ./main-stacked.rb
 | `Tiling.fit` | `tiling.rb` | Raising sizes to their minimums, taking the extra from the others. |
 | `Tiling.shown` | `tiling.rb` | Picking a stack's visible window. |
 
+### Data flow in a pass
+
+`MainStacked` sets these up once, in `initialize`, and never changes them:
+
+| Variable | Holds |
+|---|---|
+| `@input`, `@event` | The input object and its `event`. |
+| `@state` | Last pass's state. The pass writes into it as it goes (see below), and it becomes the output's `state`. |
+| `@by_number` | The open windows, by number. |
+| `@focused` | The window that had focus when the pass started. This is input. |
+| `@renames` | `replaced`, as a map from old number to new. |
+
+`call` then sets up three more, which every step after it can use:
+
+| Variable | Holds | Step |
+|---|---|---|
+| `@full` | The full area. Applies a `padding` command to `state.padding` first. | 1 |
+| `@geometry` | A `Geometry` for the box, from `geometry`. | 1 |
+| `@arrangement` | Main and the side, rebuilt from `state.main` and `state.side` by `arrangement`. | 2 |
+
+`@arrangement` is the only thing the steps change in place. Every other result
+is a return value, so `call` shows where each one goes:
+
+```ruby
+focus = focus_from_command || focus_after_close  # 3–4: next/prev, else a neighbor of the closed window, or nil
+run_move                                         # 4: stack, unstack, swap, move; changes @arrangement
+target = apply_drops                             # 5: changes @arrangement; the last drop's target, or nil
+ratio = adjust_ratio                             # 6
+finish(focus:, target:, ratio:)                  # 7–8: writes state, builds the output
+```
+
+Four things to watch for:
+
+- `@focused` is what had focus when the pass started. `focus` is what the
+  layout asks mimi to focus next, and it goes in the output.
+- `focus` is picked before `run_move`, so both picks see main as restored in
+  step 2. No command both moves windows and changes focus.
+- `apply_drops` reads the ratio from `state`, so it uses last pass's line
+  between main and the side, not `ratio`.
+- `state` is written in three places: `area` sets `padding`,
+  `Tiling.maximized` sets `maximized`, and `finish` sets the rest.
+
 Built-in defaults that only change by editing code:
 
 | Setting | Where | Default |
