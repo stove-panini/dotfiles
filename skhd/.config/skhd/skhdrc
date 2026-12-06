@@ -26,8 +26,8 @@ rcmd- r : @tile("relayout")
 rcmd+ shift - r : mimi services restart
 rcmd- s : @tile("cmd stack")
 rcmd- u : @tile("cmd unstack")
-rcmd- n : @tile("cmd next")
-rcmd- p : @tile("cmd prev")
+rcmd- n : @tile("cmd stack_next")
+rcmd- p : @tile("cmd stack_prev")
 rcmd+ shift - j : @tile("cmd move down")
 rcmd+ shift - k : @tile("cmd move up")
 

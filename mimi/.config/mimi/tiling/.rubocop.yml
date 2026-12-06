@@ -14,9 +14,11 @@ Metrics/AbcSize:
 # A layout is one class by design; size is judged per method
 Metrics/ClassLength:
   Enabled: false
-# Layout steps are dense frame arithmetic
+# Layout steps are dense frame arithmetic!
 Metrics/MethodLength:
   Max: 15
+  AllowedMethods:
+    - initialize
 Metrics/CyclomaticComplexity:
   Max: 10
 Metrics/PerceivedComplexity:

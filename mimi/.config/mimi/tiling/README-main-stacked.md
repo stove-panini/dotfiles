@@ -1,8 +1,9 @@
 # main-stacked
 
-A tiling layout for macOS: a large **main** area on the left and a column of
-**side** windows on the right. Main can hold several windows in the same spot,
-which mimi renders like a deck of cards with `[tiling.stackbar]`.
+A mimi tiling layout: a **main** area on the left and a column of **side**
+windows on the right. Main can hold several windows in one frame, shown one at
+a time. The commands, mouse actions and focus rules are listed at the top of
+`main-stacked.rb`. This file describes how one input becomes one output.
 
 ```
 ┌────────────────────────┬───────────────┐
@@ -15,46 +16,9 @@ which mimi renders like a deck of cards with `[tiling.stackbar]`.
  <──── ratio × width ───>
 ```
 
-The layout is one self-contained file, `main-stacked.rb`, and needs Ruby 4.0
-or later.
+## Setup
 
-## How mimi runs it
-
-The layout never touches windows itself. A window manager, **mimi**, does
-that. mimi watches the desktop through the macOS Accessibility API, and when
-something happens (a window opens, closes, gets focus, is dragged, or the user
-runs a command) it asks the layout where every window should go. The layout
-answers with rectangles, and mimi moves the windows there through the same
-Accessibility API.
-
-```
-┌─────────────────────────┐
-│ macOS Accessibility API │
-└──────┬──────────────────┘
-       │ window      ^ move and
-       │ events      │ resize windows
-       v             │
-┌────────────────────┴────┐                     ┌─────────────────┐
-│          mimi           ├─── input object ───>│ main-stacked.rb │
-│                         │<─── output object ──┤                 │
-└─────────────────────────┘                     └─────────────────┘
-```
-
-The layout is a plain filter on stdin and stdout:
-
-- Each **input** is one JSON object describing one display: its windows,
-  what just happened, and the state the layout returned last time.
-- For each input, the layout prints exactly one **output** object: a frame
-  for each window, plus new state.
-- Each object is written on a single line, so a newline marks where one ends.
-
-mimi runs the layout once per display, so a pass only ever sees one display's
-windows. Even with `layout_mode = "resident"` in mimi's config, where one Ruby
-process stays running and handles every pass, the layout keeps nothing in
-memory between passes: anything it needs to remember goes into `state`, which
-mimi stores and hands back on the next pass.
-
-It's set up in `~/.config/mimi/config.toml`:
+Needs Ruby 4.0 or later. In `~/.config/mimi/config.toml`:
 
 ```toml
 [tiling]
@@ -64,64 +28,150 @@ layout = "~/.config/mimi/tiling/main-stacked.rb 0.5"
 enabled = true
 ```
 
-The optional argument is the starting **ratio**: main's share of the width
-(0.5 if left out).
+The argument is the base ratio, main's share of the width (0.5 if left out).
+The layout starts from it and `ratio reset` returns to it. The stackbar is required: without it, the windows stacked in main sit
+invisibly behind the one shown.
 
-The stackbar is required. Stacked windows share main's frame, so without it
-they sit invisibly behind the one shown and nothing marks that they're there.
+## The pass
 
-## Terms
+mimi writes one JSON object per line to the layout's stdin, one per display,
+whenever something happens: a window opens, closes, gets focus or is dragged,
+or a command runs. For each, the layout writes one JSON object back on stdout
+with a frame for every window. `Runner` handles the lines; a `Pass` turns one
+input into one output:
 
-| Term | Meaning |
-|---|---|
-| **window number** | mimi's ID for a window. Every list in state is a list of these. |
-| **frame** | A rectangle `{x, y, width, height}` in points, with the origin at the top-left of the main screen and y growing down. |
-| **main** | The ordered list of windows in the left area. It always holds at least one. |
-| **side** | The ordered list of windows in the right column, top to bottom. |
-| **shown in main** | The window on top of main's stack: the one in main that has focus or is about to get it, else main's frontmost window. |
-| **ratio** | Main's share of the width that main and the side split. |
-| **gap** | Points between windows and at the edges of the display. mimi sends the value from its config. |
-| **padding** | Extra points kept clear at a display edge, outside the gap. Set with the `padding` command. |
+```
+               input JSON
+                    │
+                    v
+┌──────────────────────────────────────┐
+│ Pass.new                             │
+│   read the input and state           │
+│   areas                @full, @box   │
+│   arrange              @main, @side  │
+└───────────────────┬──────────────────┘
+                    v
+┌──────────────────────────────────────┐
+│ Pass#call                            │
+│   cycle_stack ||       focus         │
+│     focus_after_close                │
+│   stack_focused        @main, @side  │
+│   unstack_focused      @main, @side  │
+│   swap_focused         @main, @side  │
+│   move_focused         @side         │
+│   handle_drags         @main, @side, │
+│                        drag_target   │
+│   adjust_ratio         ratio         │
+│   finish               output        │
+└───────────────────┬──────────────────┘
+                    v
+               output JSON
+```
 
-## Input
+The layout keeps nothing in memory between passes, even when mimi runs it in
+resident mode. What it must remember goes into the output's `state`, and mimi
+hands it back on the next pass for the same display and space.
 
-These are the fields the layout reads. mimi sends more, and the layout
-ignores the rest.
+## Reading the input
 
-| Field | Use |
-|---|---|
-| `event.kind` | What happened: `window_closed`, `window_focus`, `window_move`, `window_resize`, `command`, `preview`, and others. Any kind the layout doesn't name below still triggers a normal layout pass. |
-| `event.name`, `event.args` | For `command`: the command's name and its arguments, as strings. |
-| `event.windows` | For drags: the windows that were moved or resized. |
-| `event.modifiers` | For drags: the modifier keys held, such as `"shift"`. |
-| `display.index` | Which display this is, for per-display padding. |
-| `display.visible` | The display's usable frame, without the menu bar and Dock. |
-| `gap` | The gap in points. |
-| `windows` | The tiled windows on this display, in mimi's order. Each has `number`, `frame`, `order` (0 is frontmost), and optionally `minSize`. |
-| `windows[].minSize` | The smallest `{width, height}` mimi has seen this window accept. mimi learns it when a window refuses to shrink. A 0 on an axis means no known limit. |
-| `focused` | The index into `windows` of the focused window, or -1 when focus is not on a tiled window on this display. |
-| `state` | What this layout returned last pass on this display and space, or `null` the first time. |
-| `replaced` | Windows that took another's place, as `[{was, window}]`. For example, when a native macOS tab is brought to the front, the new tab gets a new number. The layout swaps the old number for the new one everywhere in state. |
-| `unmanaged` | Windows mimi's rules say not to tile. The layout passes this back unchanged. |
+`initialize` reads every input field the layout uses. mimi sends more, which
+the layout ignores.
 
-## Output
+| Input | Becomes | Notes |
+|---|---|---|
+| `event.kind` | `@kind` | `window_closed`, `window_focus`, `window_move`, `window_resize`, `command`, and others that just relay out. |
+| `event.name`, `event.args` | `@command`, `@args` | Only for `command` events. |
+| `event.name` and `focused` | `@focused_command` | The command, only when a window here has focus. The commands that act on the focused window read this. |
+| `event.windows`, `event.modifiers` | read by `handle_drags`, `ratio_from_resize` | The dragged windows and the keys held. |
+| `windows` | `@by_number` | Each has `number`, `frame`, `order` (0 is frontmost) and maybe `minSize`, the smallest size the window has accepted. |
+| `focused` | `@focused` | An index into `windows`, turned into a window number. Nil when focus isn't on a tiled window on this display. |
+| `replaced` | `@renames` | `[{was, window}]`, for windows that took another's place, such as a native tab brought to the front. `current_number` follows these. |
+| `state` | `@state`, `@was_*` | Last pass's output state, or `null` the first time. Window numbers are followed through `@renames`. |
+| `display.visible`, `display.index`, `gap` | `@full`, `@box`, `@gap` | See step 1. |
+| `unmanaged` | read by `output` | Windows mimi won't tile, passed back sorted. |
 
-| Field | Meaning |
-|---|---|
-| `frames` | `[{number, frame}]` for every tiled window, rounded to whole points. Main's windows come first and all share one frame, then the side top to bottom. |
-| `state` | What to hand back next pass (see [State](#state)). |
-| `focus` | A window mimi should focus. Left out when focus shouldn't change. |
-| `stacks` | `[{windows, active}]` describing main's stack, when it holds more than one window. |
-| `target` | `{window, action}` naming the window a drop acted on and what happened: `swap`, `stack` or `insert`. |
-| `unmanaged` | Passed back from the input. |
+Then it runs the first two steps.
 
-Any of `focus`, `stacks`, `target` and `unmanaged` is left out when it's
-empty.
+1. **`areas`** applies a `padding` command to `state.padding`, if this pass
+   runs one. The **full area** is `display.visible` minus padding at each edge.
+   The **box** is the full area minus the gap at each edge.
+2. **`arrange`** rebuilds `@main` and `@side` from the remembered lists, keeping
+   only windows still open. If main ends up empty, it takes the first side
+   window, else the focused window, else the first window. Windows in neither
+   list are new and go to the bottom of the side.
 
-### Example
+## The steps in `call`
 
-Three windows: 101 in main, 102 and 103 on the side, with 102 focused. The user
-runs `mimi tiling cmd stack`:
+The steps change only `@main` and `@side`. Everything else they produce is a
+return value passed to `finish`. `call` picks the steps that react to this
+pass's event: one command step, or `handle_drags` for a `window_move`. The
+focus, ratio and finish steps run on every pass, since a window can close,
+appear or change size on any event. Each method still checks that it can act,
+for example that the focused window is on the side.
+
+3. **Focus.** `cycle_stack` answers `stack_next` and `stack_prev` by stepping
+   through main's stack. Otherwise `focus_after_close` checks whether the
+   window that had focus last pass is gone, and picks the neighbor the file's
+   header describes. Either one gives the window for mimi to focus; nil leaves
+   focus alone. Clicks and other focus changes never reach these: mimi reports
+   them as a `window_focus` pass, which only updates `state.focused`.
+4. **Commands on the focused window.** A `case` on `@focused_command` runs
+   `stack_focused`, `unstack_focused`, `swap_focused` or `move_focused`.
+   Focus was picked before them, so no command both moves windows and changes
+   focus. The other commands act where their result is computed: `padding` in
+   `areas`, `ratio` in `adjust_ratio`, `togglemax` in `maximize`.
+5. **`handle_drags`** handles side windows dragged with the mouse
+   (`window_move`). It compares each window's center against last pass's line
+   between the columns:
+
+   | Center landed | Result | `target.action` |
+   |---|---|---|
+   | In main, shift held | joins main's stack | `stack` |
+   | In main | trades places with the window shown in main | `swap` |
+   | On the side | moves to the side slot it landed in | `insert` |
+
+   It returns the last drag's target. mimi reads `target` only while the mouse
+   button is down, to highlight the window the drag will act on. Drags and
+   resizes are skipped while a window is maximized, because the frames then
+   don't match the layout.
+6. **`adjust_ratio`** starts from last pass's ratio, takes a new one from a
+   resized window's width, then applies a `ratio` command. It clamps the
+   result so neither column is narrower than `MIN_WIDTH` or than its widest
+   window's `minSize`. If both can't fit, the ratio goes halfway between the
+   limits. With no side windows the ratio is left alone.
+
+## Writing the output
+
+7. **`finish`** places the windows:
+
+   | Arrangement | Main | Side |
+   |---|---|---|
+   | One window | the full area, without the gap | |
+   | Only main, stacked | the box | |
+   | Both | the box's left `inner × ratio` points | the rest, after a gap |
+
+   `inner` is the box's width minus one gap. Side windows share the height
+   equally, then `fit` raises any below its `minSize` height, taking the extra
+   from the others in proportion to their spare height. `maximize` then puts
+   the `togglemax` window over the full area.
+8. **`output`** builds the object, rounding frames to whole points:
+
+| Output | From | Notes |
+|---|---|---|
+| `frames` | `@main`, `@side` | `[{number, frame}]`. Main's windows share one frame and come first, then the side top to bottom. |
+| `state` | `@state` | `main`, `side`, `ratio`, `focused`, `maximized`, and `padding` once a padding command has run. |
+| `focus` | step 3 | Left out when focus shouldn't change. |
+| `stacks` | `@main` | `[{windows, active}]` when main holds two or more windows. `active` is the window shown. |
+| `target` | step 5 | Left out when no drag acted. |
+| `unmanaged` | input | Left out when empty. |
+
+When a display has no windows left, the output's state is `null`. The display
+starts over, forgetting its ratio, padding and stack order.
+
+## Example
+
+Window 101 is in main, 102 and 103 are on the side, and 102 has focus. The
+user runs `mimi tiling cmd stack`:
 
 ```json
 {"version":1,"event":{"kind":"command","name":"stack","args":[]},
@@ -134,7 +184,7 @@ runs `mimi tiling cmd stack`:
  "state":{"main":[101],"side":[102,103],"ratio":0.5,"focused":102}}
 ```
 
-102 moves into main on top of 101, and 103 now fills the side:
+`stack_focused` moves 102 into main, and 103 fills the side:
 
 ```json
 {"frames":[{"number":101,"frame":{"x":10,"y":50,"width":885,"height":1109}},
@@ -144,249 +194,19 @@ runs `mimi tiling cmd stack`:
  "stacks":[{"windows":[101,102],"active":102}]}
 ```
 
-(The JSON is wrapped here for reading. mimi and the layout write each object on a single line.)
+The JSON is wrapped here for reading; on the wire each object is one line.
 
-## State
+## From a terminal
 
-| Key | Meaning |
-|---|---|
-| `main` | Main's windows, in stack order. |
-| `side` | The side's windows, top to bottom. |
-| `ratio` | The current ratio. |
-| `focused` | The window that had focus at the end of the pass, so the next pass can tell when it closed. |
-| `maximized` | The window filling the display under `togglemax`, or `null`. |
-| `padding` | Padding set by commands: any of `top`, `right`, `bottom`, `left` in points, and `off: true` to turn padding off. Missing until a `padding` command is used. |
+Run with a terminal on stdin, `./main-stacked.rb 0.6` lays out the real
+desktop once. It takes the inputs from `mimi tiling preview --input`, with
+`null` state, and sends every frame to `mimi action apply_frames`. To see the
+frames without moving anything, use `mimi tiling preview`. To run one pass by
+hand, pipe in one input line.
 
-When a display has no tiled windows left, the layout returns `null` state on
-purpose. The display starts over: the ratio, padding and stack order are
-forgotten.
+## Defaults in the code
 
-## One pass, step by step
-
-A `Pass` runs these steps in order: steps 1–2 when it's built, and the rest
-in `call`. Each step can change the arrangement or set the window to focus,
-and later steps see those changes.
-
-### 1. Work out the areas
-
-- **Full area**: `display.visible`, shrunk by padding at each edge. A
-  `padding` command in this pass is applied to state first.
-- **Box**: the full area shrunk by the gap at each edge. Windows are tiled
-  inside the box.
-
-### 2. Rebuild main and the side
-
-The saved lists are first renamed for any `replaced` windows. Then:
-
-1. **main** = saved main, keeping only windows still open, in the same order.
-2. If that left main empty, main gets the first saved side window that's
-   still open. If there's none, main gets the focused window, or else the first
-   window in mimi's order. On the very first pass (no state), this puts the
-   focused window in main.
-3. **side** = saved side, keeping only windows still open and not in main.
-4. Any window in neither list is new. New windows go to the bottom of the side,
-   in mimi's order.
-
-### 3. Keep focus in place when the focused window closes
-
-If the window saved as `focused` is no longer open, and either this event is
-`window_closed` or focus is on this display, the layout picks a window to
-focus. A window moved to another display takes focus with it, so focus is off
-this display and the layout leaves focus alone.
-
-| The closed window was | Focus goes to |
-|---|---|
-| On the side | The nearest side window below it. If there's none, the nearest above. If the side is now empty, the window shown in main. |
-| In main | The next window in main's stack, wrapping around to the start. If main is now empty, the side window that was moved into main in step 2. |
-
-### 4. Run a command
-
-Users send commands with `mimi tiling cmd <name> [args]`, usually bound to
-hotkeys. The commands in this table only run when focus is on a tiled window
-on this display, and they act on that window.
-
-| Command | Effect |
-|---|---|
-| `stack` | Move the focused side window into main, on top of main's stack. |
-| `unstack` | Move the focused main window to the bottom of the side. Does nothing if it's main's only window. |
-| `swap` | Trade places between the focused side window and the window shown in main. |
-| `move up` / `move down` | Swap the focused side window with its neighbor above or below. Stops at the top and bottom; doesn't wrap. |
-| `next` / `prev` | Focus the next or previous window in main's stack, wrapping around. It starts from the focused window if that's in main, else from the window shown in main. Does nothing when main has one window. |
-
-These commands run in the step shown, whether or not a window here has focus:
-
-| Command | Effect | Step |
-|---|---|---|
-| `ratio +0.05` / `ratio -0.05` | Add the amount to the ratio. | 6 |
-| `ratio reset` | Go back to the ratio given on the command line. | 6 |
-| `togglemax` | Fill the full area with the focused window (see [Maximize](#maximize)). | 7 |
-| `padding <side> <points>` | Set padding on one edge (`top`, `right`, `bottom` or `left`). | 1 |
-| `padding off` / `padding on` | Turn padding off for every edge, or back on. | 1 |
-| `padding reset` | Forget every padding command. | 1 |
-
-Any other command name is ignored.
-
-### 5. Handle dropped windows
-
-This step only runs when the event is `window_move`, the user drags windows
-with the mouse, and mimi has `tiling.relayout_on_drag` turned on. It's skipped
-when the side is empty, since there's no side window to drop. It's also skipped
-when a window is maximized, because then the window positions don't reflect the
-layout.
-
-For each dropped window that's on the side, the layout looks at where the
-window's center landed. The line between main and the side comes from the ratio
-in state, before step 6 changes it.
-
-| Center landed | Shift held | Result | `target.action` |
-|---|---|---|---|
-| Right of the line | — | The window moves to the side slot its center is in: each slot is a window's height plus the gap below it. A drop above the first slot or below the last lands in that slot. Dropping on its own slot does nothing. | `insert` |
-| Left of the line | No | The window trades places with the window shown in main. | `swap` |
-| Left of the line | Yes | The window joins main's stack. | `stack` |
-
-Windows dragged out of main aren't handled. When the frames are applied, they
-snap back.
-
-### 6. Update the ratio
-
-When the side is empty, the ratio is left as it was saved, and `ratio`
-commands and resizes do nothing. Otherwise:
-
-1. Start from the saved ratio, or the command-line ratio on the first pass.
-2. If this is a `window_resize` drag (same conditions as drops), read the new
-   ratio off the resized window's width. A side window gives
-   `1 − width / inner`, and a main window gives `width / inner`. `inner` is the
-   box's width minus one gap: the width main and the side share. If both a
-   side and a main window were resized, the side window's width is used.
-3. Apply a `ratio` command, if there is one. An amount that isn't a number adds 0.
-4. Clamp the result between a low and a high limit:
-   - **low** = main's narrowest allowed width / inner
-   - **high** = 1 − the side's narrowest allowed width / inner
-
-   A column's narrowest allowed width is 500 points, or the largest `minSize`
-   width of any window in it if that's more. If the two columns' narrowest
-   widths don't fit side by side, the ratio goes to the midpoint between the
-   limits.
-
-### 7. Place every window
-
-| Arrangement | Main's frame | Side frames |
-|---|---|---|
-| One window in total | The full area: padding only, no gap. | — |
-| Only main, with two or more windows stacked | The box. | — |
-| Main and the side | The box's left part, `round(inner × ratio)` wide. | The rest of the box's width, after a gap. |
-
-**Side heights**: each side window starts with an equal share of the box's
-height, after removing a gap between each pair. Then any window shorter than
-its `minSize` height is raised to it. The extra height is taken from the other
-side windows, in proportion to how far each one is above its own minimum. If
-there isn't enough to take, the column ends up taller than the box.
-
-#### Maximize
-
-`togglemax` puts the focused window over the full area: the whole display
-except padding, with no gap. The other windows keep their frames and stay
-behind it. The maximize ends when:
-
-- `togglemax` runs again with the maximized window focused (running it with
-  another tiled window focused moves the maximize to that window instead),
-- the maximized window closes or leaves the display, or
-- focus moves to another tiled window. Focusing a floating window doesn't
-  end it.
-
-### 8. Build the output
-
-The layout saves main, the side, the ratio and the focused window into state.
-Then it writes the frames, with the maximize applied, and adds `focus`,
-`stacks` and `target` when they're set.
-
-## Running it from a terminal
-
-When stdin is a terminal instead of a pipe, the layout runs once against the
-real desktop:
-
-1. It runs `mimi tiling preview --input` to get the input mimi would send for
-   each display (with `null` state, so the first-pass rules apply).
-2. It runs the layout on each display's input.
-3. It sends all the frames together to `mimi action apply_frames`.
-
-```sh
-./main-stacked.rb 0.6
-```
-
-This applies the layout to your windows right away. To see the frames without
-moving anything, use `mimi tiling preview`.
-
-To try a single pass by hand, pipe in one input object, written on one line:
-
-```sh
-echo '{"event":{"kind":"relayout"}, ...}' | ./main-stacked.rb
-```
-
-## Code map
-
-| Piece | Job |
-|---|---|
-| `Frame` | An immutable rectangle with `from`, `inset`, `center` and `to_points` (rounding for the output). |
-| `Pass` | One pass over one display's input: steps 1–2 in `initialize`, steps 3–8 in `call`. |
-| `Runner` | The stdin/stdout loop, and terminal mode. The last line of the file parses the ratio argument and starts it. |
-
-Each step is one method on `Pass`, with its helpers below it in the file:
-
-| Step | Method | Helpers |
-|---|---|---|
-| 1 | `areas` | `apply_padding_command` |
-| 2 | `arrange` | |
-| 3–4 | `pick_focus` | `cycle` (next/prev), `focus_after_close` |
-| 4 | `run_command` | `stack`, `swap` |
-| 5 | `drop` | `drop_on_main`, `drop_on_side` |
-| 6 | `adjust_ratio` | `ratio_from_resize`, `widest` |
-| 7–8 | `finish` | `main_frame`, `side_frames`, `side_heights`, `fit`, `maximize`, `output` |
-
-### Data flow in a pass
-
-`initialize` reads the input and runs steps 1–2, so a built `Pass` is
-complete and any step can run on its own. It sets:
-
-| Variable | Holds |
-|---|---|
-| `@input`, `@event` | The input object and its `event`. |
-| `@kind`, `@command`, `@args` | The event's kind, and for commands its name and arguments. |
-| `@ratio` | The starting ratio from the command line, also used by `ratio reset`. |
-| `@state` | Last pass's state. The pass writes into it (see below), and it becomes the output's `state`. |
-| `@by_number` | The open windows, by number. |
-| `@focused` | The window that had focus when the pass started. This is input. |
-| `@renames` | `replaced`, as a map from old number to new. |
-| `@was_main`, `@was_side` | Main and the side as state remembered them, renamed for replaced windows. |
-| `@gap` | The gap in points. |
-| `@full`, `@box` | The full area and the box, from `areas`. |
-| `@main`, `@side` | Main and the side, from `arrange`. |
-
-`@main` and `@side` are the only things the steps in `call` change. Every
-other result is a return value, so `call` shows where each one goes:
-
-```ruby
-focus = pick_focus            # 3–4: next/prev, else a neighbor of the closed window, or nil
-run_command                   # 4: stack, unstack, swap, move; changes @main and @side
-target = drop                 # 5: changes @main and @side; the last drop's target, or nil
-ratio = adjust_ratio          # 6
-finish(focus, target, ratio)  # 7–8: places windows, writes state, builds the output
-```
-
-Four things to watch for:
-
-- `@focused` is what had focus when the pass started. `focus` is what the
-  layout asks mimi to focus next, and it goes in the output.
-- `focus` is picked before `run_command`, so both picks see main as restored
-  in step 2. No command both moves windows and changes focus.
-- `drop` reads the ratio from `state`, so it uses last pass's line between
-  main and the side, not `ratio`.
-- `state` is written in two places: `apply_padding_command` sets `padding`
-  during `initialize`, and `finish` sets the rest.
-
-Built-in defaults that only change by editing code:
-
-| Setting | Where | Default |
+| Setting | Constant | Default |
 |---|---|---|
 | Narrowest column | `Pass::MIN_WIDTH` | 500 points |
-| Padding for each edge | `Pass::PADDING` | 0 on every edge. A value can also be a hash from display index to points, to pad only some displays, for example `right: { 2 => 320 }`. |
+| Padding at each edge | `Pass::PADDING` | 0. A value can be a hash from display index to points, to pad only some displays, for example `right: { 2 => 320 }`. |
