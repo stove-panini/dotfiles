@@ -17,6 +17,7 @@ Change files with the Edit tool (Read the file first if needed), never with `sed
 
 - Keep comments short: one line on what or why. Put longer explanations in a README.
 - Write plain statements. Don't chain clauses with ", so ..."; split into two sentences or use a colon or semicolon.
+- End a single-sentence comment without a period. Use periods only when a comment has several sentences.
 - Open every function with a docstring or comment that says what it does, as an action ("Restore the pane from state"), not "Return ...".
 - Mention what a function returns in a separate phrase, and only when the name, signature (e.g. type hints) or code doesn't make it obvious.
 - Short functions (one-liners, or a few lines) get that single line. Longer ones add one line per argument.
