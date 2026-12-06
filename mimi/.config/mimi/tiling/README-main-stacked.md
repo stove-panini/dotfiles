@@ -15,14 +15,8 @@ which mimi renders like a deck of cards with `[tiling.stackbar]`.
  <──── ratio × width ───>
 ```
 
-The layout is two files:
-
-| File | What it holds |
-|---|---|
-| `main-stacked.rb` | The layout itself. |
-| `tiling.rb` | Shared helpers any Ruby layout can use: frames, padding, maximize, the I/O loop. |
-
-Both need Ruby 4.0 or later.
+The layout is one self-contained file, `main-stacked.rb`, and needs Ruby 4.0
+or later.
 
 ## How mimi runs it
 
@@ -169,8 +163,9 @@ forgotten.
 
 ## One pass, step by step
 
-`MainStacked#call` runs these steps in order. Each step can change the
-arrangement or set the window to focus, and later steps see those changes.
+A `Pass` runs these steps in order: steps 1–2 when it's built, and the rest
+in `call`. Each step can change the arrangement or set the window to focus,
+and later steps see those changes.
 
 ### 1. Work out the areas
 
@@ -330,63 +325,68 @@ echo '{"event":{"kind":"relayout"}, ...}' | ./main-stacked.rb
 
 ## Code map
 
-| Piece | File | Job |
+| Piece | Job |
+|---|---|
+| `Frame` | An immutable rectangle with `from`, `inset`, `center` and `to_points` (rounding for the output). |
+| `Pass` | One pass over one display's input: steps 1–2 in `initialize`, steps 3–8 in `call`. |
+| `Runner` | The stdin/stdout loop, and terminal mode. The last line of the file parses the ratio argument and starts it. |
+
+Each step is one method on `Pass`, with its helpers below it in the file:
+
+| Step | Method | Helpers |
 |---|---|---|
-| `Arrangement` | `main-stacked.rb` | Main and side lists: rebuilding them from state, and the moves (stack, unstack, swap, move, insert, cycle, focus after close). It knows nothing about pixels. |
-| `Geometry` | `main-stacked.rb` | Pixels: the width split, ratio limits, side heights, which side slot a point is in, and every frame. |
-| `MainStacked` | `main-stacked.rb` | One pass: reads the input, runs steps 2–8, and builds the output. |
-| `Tiling::Frame` | `tiling.rb` | An immutable rectangle with `inset`, `center` and rounding. |
-| `Tiling::Padding` | `tiling.rb` | Default padding, the `padding` command, and looking up the padding at an edge. |
-| `Tiling::Runner` | `tiling.rb` | The stdin/stdout loop, and terminal mode. |
-| `Tiling.maximized` | `tiling.rb` | Maximize rules, shared by any layout. |
-| `Tiling.fit` | `tiling.rb` | Raising sizes to their minimums, taking the extra from the others. |
-| `Tiling.shown` | `tiling.rb` | Picking a stack's visible window. |
+| 1 | `areas` | `apply_padding_command` |
+| 2 | `arrange` | |
+| 3–4 | `pick_focus` | `cycle` (next/prev), `focus_after_close` |
+| 4 | `run_command` | `stack`, `swap` |
+| 5 | `drop` | `drop_on_main`, `drop_on_side` |
+| 6 | `adjust_ratio` | `ratio_from_resize`, `widest` |
+| 7–8 | `finish` | `main_frame`, `side_frames`, `side_heights`, `fit`, `maximize`, `output` |
 
 ### Data flow in a pass
 
-`MainStacked` sets these up once, in `initialize`, and never changes them:
+`initialize` reads the input and runs steps 1–2, so a built `Pass` is
+complete and any step can run on its own. It sets:
 
 | Variable | Holds |
 |---|---|
 | `@input`, `@event` | The input object and its `event`. |
-| `@state` | Last pass's state. The pass writes into it as it goes (see below), and it becomes the output's `state`. |
+| `@kind`, `@command`, `@args` | The event's kind, and for commands its name and arguments. |
+| `@ratio` | The starting ratio from the command line, also used by `ratio reset`. |
+| `@state` | Last pass's state. The pass writes into it (see below), and it becomes the output's `state`. |
 | `@by_number` | The open windows, by number. |
 | `@focused` | The window that had focus when the pass started. This is input. |
 | `@renames` | `replaced`, as a map from old number to new. |
+| `@was_main`, `@was_side` | Main and the side as state remembered them, renamed for replaced windows. |
+| `@gap` | The gap in points. |
+| `@full`, `@box` | The full area and the box, from `areas`. |
+| `@main`, `@side` | Main and the side, from `arrange`. |
 
-`call` then sets up three more, which every step after it can use:
-
-| Variable | Holds | Step |
-|---|---|---|
-| `@full` | The full area. Applies a `padding` command to `state.padding` first. | 1 |
-| `@geometry` | A `Geometry` for the box, from `geometry`. | 1 |
-| `@arrangement` | Main and the side, rebuilt from `state.main` and `state.side` by `arrangement`. | 2 |
-
-`@arrangement` is the only thing the steps change in place. Every other result
-is a return value, so `call` shows where each one goes:
+`@main` and `@side` are the only things the steps in `call` change. Every
+other result is a return value, so `call` shows where each one goes:
 
 ```ruby
-focus = focus_from_command || focus_after_close  # 3–4: next/prev, else a neighbor of the closed window, or nil
-run_move                                         # 4: stack, unstack, swap, move; changes @arrangement
-target = apply_drops                             # 5: changes @arrangement; the last drop's target, or nil
-ratio = adjust_ratio                             # 6
-finish(focus:, target:, ratio:)                  # 7–8: writes state, builds the output
+focus = pick_focus            # 3–4: next/prev, else a neighbor of the closed window, or nil
+run_command                   # 4: stack, unstack, swap, move; changes @main and @side
+target = drop                 # 5: changes @main and @side; the last drop's target, or nil
+ratio = adjust_ratio          # 6
+finish(focus, target, ratio)  # 7–8: places windows, writes state, builds the output
 ```
 
 Four things to watch for:
 
 - `@focused` is what had focus when the pass started. `focus` is what the
   layout asks mimi to focus next, and it goes in the output.
-- `focus` is picked before `run_move`, so both picks see main as restored in
-  step 2. No command both moves windows and changes focus.
-- `apply_drops` reads the ratio from `state`, so it uses last pass's line
-  between main and the side, not `ratio`.
-- `state` is written in three places: `area` sets `padding`,
-  `Tiling.maximized` sets `maximized`, and `finish` sets the rest.
+- `focus` is picked before `run_command`, so both picks see main as restored
+  in step 2. No command both moves windows and changes focus.
+- `drop` reads the ratio from `state`, so it uses last pass's line between
+  main and the side, not `ratio`.
+- `state` is written in two places: `apply_padding_command` sets `padding`
+  during `initialize`, and `finish` sets the rest.
 
 Built-in defaults that only change by editing code:
 
 | Setting | Where | Default |
 |---|---|---|
-| Narrowest column | `Geometry::MIN_WIDTH` | 500 points |
-| Padding for each edge | `Tiling::Padding::DEFAULT` | 0 on every edge. A value can also be a hash from display index to points, to pad only some displays, for example `right: { 2 => 320 }`. |
+| Narrowest column | `Pass::MIN_WIDTH` | 500 points |
+| Padding for each edge | `Pass::PADDING` | 0 on every edge. A value can also be a hash from display index to points, to pad only some displays, for example `right: { 2 => 320 }`. |

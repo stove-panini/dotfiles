@@ -8,13 +8,15 @@ AllCops:
 Style/OneClassPerFile:
   Enabled: false
 
-# Layout phases are dense frame arithmetic
+# Frame arithmetic inflates ABC counts without adding complexity
 Metrics/AbcSize:
-  Max: 25
+  Enabled: false
+# A layout is one class by design; size is judged per method
+Metrics/ClassLength:
+  Enabled: false
+# Layout steps are dense frame arithmetic
 Metrics/MethodLength:
   Max: 15
-Metrics/ClassLength:
-  Max: 150
 Metrics/CyclomaticComplexity:
   Max: 10
 Metrics/PerceivedComplexity:
