@@ -10,27 +10,29 @@
 .define display : mimi action {{1}} next
 
 # ==== FOCUS ====
-rcmd- h : @focus("--left")
-rcmd- j : @focus("--down")
-rcmd- k : @focus("--up")
-rcmd- l : @focus("--right")
-rcmd- tab : @focus("")
+rcmd - h : @focus("--left")
+rcmd - j : @focus("--down")
+rcmd - k : @focus("--up")
+rcmd - l : @focus("--right")
+rcmd - tab : @focus("")
 
-# ==== TILING (master-stacked.py commands) ====
-rcmd- return : @tile("cmd swap")
-rcmd- f : @tile("cmd togglemax")
-rcmd+ shift - f : @tile("cmd togglefloat")
-rcmd- $equal : @tile("cmd ratio +0.05")
-rcmd- $minus : @tile("cmd ratio -0.05")
-rcmd+ shift - $equal : @tile("cmd ratio reset")
-rcmd- r : @tile("relayout")
-rcmd+ shift - r : mimi services restart
-rcmd- s : @tile("cmd stack")
-rcmd- u : @tile("cmd unstack")
-rcmd- n : @tile("cmd stack_next")
-rcmd- p : @tile("cmd stack_prev")
-rcmd+ shift - j : @tile("cmd move down")
-rcmd+ shift - k : @tile("cmd move up")
+# ==== TILING (main-stacked.rb commands) ====
+rcmd - return : @tile("cmd swap")
+rcmd - f : @tile("cmd togglemax")
+rcmd + shift - f : @tile("cmd togglefloat")
+rcmd - $equal : @tile("cmd ratio +0.05")
+rcmd - $minus : @tile("cmd ratio -0.05")
+rcmd + shift - $equal : @tile("cmd ratio reset")
+rcmd - r : @tile("relayout")
+rcmd + shift - r : mimi services restart
+rcmd - s : @tile("cmd stack")
+rcmd - u : @tile("cmd unstack")
+rcmd - n : @tile("cmd stack_next")
+rcmd - p : @tile("cmd stack_prev")
+rcmd + shift - h : @tile("cmd stack")
+rcmd + shift - l : @tile("cmd unstack")
+rcmd + shift - j : @tile("cmd move down")
+rcmd + shift - k : @tile("cmd move up")
 
 # ==== SPACES ====
 # Switching is macOS's own ctrl - N; these throw the window and follow it.
@@ -43,8 +45,8 @@ shift + ctrl - 6 : mimi action move_window_to_space 6 --follow
 shift + ctrl - 7 : mimi action move_window_to_space 7 --follow
 shift + ctrl - 8 : mimi action move_window_to_space 8 --follow
 shift + ctrl - 9 : mimi action move_window_to_space 9 --follow
-rcmd- 0 : @to_space("recent")
+rcmd - 0 : @to_space("recent")
 
 # ==== DISPLAYS ====
-rcmd- m : @display("focus_display")
-rcmd+ shift - m : @display("move_window_to_display")
+rcmd - m : @display("focus_display")
+rcmd + shift - m : @display("move_window_to_display")

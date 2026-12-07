@@ -1,17 +1,17 @@
 # main-stacked
 
-A mimi tiling layout: a **main** area on the left and a column of **side**
+A mimi tiling layout: a **main** area on the left and the **aux** column of
 windows on the right. Main can hold several windows in one frame, shown one at
 a time. The exact commands and mouse actions are listed at the top of
 `main-stacked.rb`; the code's comments cover the details.
 
 ```
 ┌────────────────────────┬───────────────┐
-│                        │    side 1     │
+│                        │     aux 1     │
 │   main (a stack:       ├───────────────┤
-│   one window shown,    │    side 2     │
+│   one window shown,    │     aux 2     │
 │   the rest behind it)  ├───────────────┤
-│                        │    side 3     │
+│                        │     aux 3     │
 └────────────────────────┴───────────────┘
  <──── ratio × width ───>
 ```
@@ -47,25 +47,28 @@ layout = "~/.config/mimi/tiling/main-stacked.rb ratio=0.5 left=600 right=600"
 
 ## Features
 
-- **Main and side.** New windows join the bottom of the side, and side windows
-  share its height evenly. A lone window fills the display without the gap.
-- **Stacking.** `stack` moves the focused side window into main, `unstack`
-  moves it back, and `stack_next` and `stack_prev` flip through main's stack.
-  Main always keeps at least one window.
-- **Rearranging.** `swap` trades the focused side window with the one shown in
-  main. `move up` and `move down` reorder the side.
+- **Main and aux.** New windows join the bottom of the aux column, and aux
+  windows share its height evenly. A lone window fills the display without
+  the gap.
+- **Stacking.** `stack` moves the focused aux window into main, `unstack`
+  moves it to the bottom of the aux column, and `stack_next` and `stack_prev`
+  flip through main's stack. Main always keeps at least one window.
+- **Rearranging.** `swap` trades the focused aux window with the main window,
+  or the main window with the top aux window. Focus stays in the slot it was
+  in, on the window that arrives there. `move up` and `move down` reorder the
+  aux column.
 - **Ratio.** `ratio +0.05` and `ratio -0.05` widen or narrow main, and `ratio
   reset` returns to the starting ratio. No column gets narrower than 500
   points, or than the widest minimum an app in it has refused to go below.
 - **Mouse** (with `tiling.relayout_on_drag`). Drag the edge between the
-  columns to set the ratio. Drag a side window to main to stack it, or
-  shift-drag it to swap it in. Drag it within the side to reorder.
+  columns to set the ratio. Drag an aux window to main to stack it, or
+  shift-drag it to swap it in. Drag it up or down to reorder.
 - **Maximize.** `togglemax` fills the display with the focused window until
   you run it again or focus another window.
 - **Float.** `togglefloat` leaves the focused window untiled where it is, or
-  tiles it again at the bottom of the side.
+  tiles it again at the bottom of the aux column.
 - **Focus after closing.** When the focused window closes, focus goes to its
-  neighbor: the side window below it or above, or the next window in main's
+  neighbor: the aux window below it or above, or the next window in main's
   stack.
 
 ## The pipeline
@@ -108,4 +111,4 @@ next pass's `@was`.
 Windows go in two nested areas. The **usable area** (`@usable`) is the
 display's visible area minus any reserved edges; a lone or maximized window
 fills it. The **content area** (`@content`) is the usable area minus the gap
-at each edge; main and the side tile in it.
+at each edge; main and aux tile in it.
