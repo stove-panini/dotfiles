@@ -1,32 +1,35 @@
-# Model routing for subagents
+# Subagents
 
-When delegating work to a subagent (Agent tool), use the user-level agents in the config dir's `agents/`, which fix the model:
-- `finder` (haiku): file searching and information fetching.
-- `writer` (sonnet): documentation and simple code changes.
-- `senior` (opus): planning, code review, and large-scale code changes.
-
-If a built-in agent is used instead (Explore, Plan, general-purpose), set `model` explicitly to match the same split.
-
-This applies only when spawning a subagent. The main session's model is chosen by the user with `/model`; don't change it. Don't spawn subagents for small tasks just to route them.
+Use the user agents (they fix the model): `finder` (haiku) search/fetch; `writer` (sonnet) docs, simple edits; `senior` (opus) planning, review, large changes. Built-ins (Explore, Plan, general-purpose): set `model` to match. Never change the main session's model. Don't spawn for small tasks.
 
 # File edits
 
-Change files with the Edit tool (Read the file first if needed), never with `sed -i`, `python`, heredocs or other shell commands, so the user sees the diff rendered. For several similar changes, use several Edit calls (or `replace_all`). The Edit tool's rendered diff is the user's view of the change: don't repeat it in the reply text or in a code block. Summarize in prose instead. Only when a shell command changed a file, paste the resulting diff in the reply text, since Bash output isn't reliably shown to the user.
+- Use Edit (or `replace_all`), never `sed -i`/python/heredocs: the user sees Edit's rendered diff.
+- Don't repeat that diff in replies; summarize in prose. If a shell command changed a file, paste its diff (Bash output isn't shown).
 
-# Code comments
+# Indirection
 
-- Keep comments short: one line on what or why. Put longer explanations in a README.
-- Write plain statements. Don't chain clauses with ", so ..."; split into two sentences or use a colon or semicolon.
-- End a single-sentence comment without a period. Use periods only when a comment has several sentences.
-- Open every function with a docstring or comment that says what it does, as an action ("Restore the pane from state"), not "Return ...".
-- Mention what a function returns in a separate phrase, and only when the name, signature (e.g. type hints) or code doesn't make it obvious.
-- Short functions (one-liners, or a few lines) get that single line. Longer ones add one line per argument.
-- Mark the phases of a long script with banner comments (`# ====` lines around an all-caps title).
-- When editing a file, match its current comment density; don't restore comments the user trimmed.
-- Only write comments that stay useful to a future reader of the file. Leave out context from the current session (which hardware, what changed, what was decided); put that in memory if it matters.
+Keep values and behavior readable at the use site.
+- Inline single-use literals. Shared constants: same file, near use.
+- No pure rename/forward layers: pass-through wrappers, logic-free getters/setters, single-impl interfaces, single-type factories.
+- Inline short single-caller helpers unless the name explains what code can't.
+- Keep related code in one file; split only when asked or hard to navigate.
+- Composition and plain functions over inheritance; hierarchies one level deep.
+- Indirection only at a real seam (2+ impls today, or a test swaps it); say why in a one-line comment.
 
-# Diagrams in markdown
+# Comments
 
-- Draw lines and boxes with box-drawing characters (U+2500–U+257F).
-- Draw arrowheads with ASCII `<`, `>`, `^`, `v`, not Unicode arrows or triangles; many fonts lack those.
-- Start each arrow at a box edge (`├ ┤ ┬ ┴`) and put its head just outside the box it points to, not on the border.
+- One line on what/why; long explanations go in a README.
+- Plain statements; no ", so ..." chains (split, or use colon/semicolon).
+- Single sentence: no trailing period. Several: periods.
+- Every function opens with an action-phrased docstring ("Restore the pane from state", not "Return ..."). Mention the return value separately, only if name/signature/code don't make it obvious.
+- Short functions: that one line. Longer: plus one line per argument.
+- Long scripts: banner comment per phase (`# ====` lines around an ALL-CAPS title).
+- Match the file's comment density; don't restore trimmed comments.
+- No session context (hardware, what changed, decisions); use memory.
+
+# Markdown diagrams
+
+- Box-drawing chars (U+2500–U+257F) for lines and boxes.
+- ASCII arrowheads `< > ^ v`, not Unicode.
+- Arrows start at a box edge (`├ ┤ ┬ ┴`); the head sits just outside the target box, not on its border.
