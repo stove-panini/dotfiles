@@ -21,6 +21,7 @@ uv_tools=(
 
 ruby_gems=(
     puppet-lint@3.4.0
+    standard
     webrick
 )
 

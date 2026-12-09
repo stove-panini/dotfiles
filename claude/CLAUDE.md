@@ -28,6 +28,10 @@ Keep values and behavior readable at the use site.
 - Match the file's comment density; don't restore trimmed comments.
 - No session context (hardware, what changed, decisions); use memory.
 
+# Language styles
+
+Per-language rules live in `styles/<language>.md` next to this file (e.g. `styles/ruby.md`). Read it before writing, reviewing or answering style questions in that language; where it differs from this file, it wins.
+
 # Markdown diagrams
 
 - Box-drawing chars (U+2500–U+257F) for lines and boxes.

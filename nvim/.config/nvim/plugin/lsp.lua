@@ -1,4 +1,4 @@
--- Language servers
+-- Language servers; conform formats on save (plugin-conform.lua)
 local servers = {
 	ansiblels = {},
 	--awk_ls = {},
@@ -6,8 +6,12 @@ local servers = {
 	gopls = {},
 	lua_ls = {},
 	pylsp = {},
-	rubocop = {},
+	-- standardrb lints and formats Ruby; ruby_lsp only navigates
+	ruby_lsp = {
+		init_options = { formatter = "none", linters = {} },
+	},
 	rust_analyzer = {},
+	standardrb = {},
 	terraformls = {},
 	vimls = {},
 	yamlls = {},
