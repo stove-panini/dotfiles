@@ -2,8 +2,8 @@
 
 A mimi tiling layout: a **main** area on the left and the **aux** column of
 windows on the right. Main can hold several windows in one frame, shown one at
-a time. The exact commands and mouse actions are listed at the top of
-`main-stacked.rb`; the code's comments cover the details.
+a time. Features lists every command and mouse action; the code's comments
+cover the details.
 
 ```
 ┌────────────────────────┬───────────────┐

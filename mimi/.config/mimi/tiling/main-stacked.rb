@@ -1,72 +1,199 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# A main area on the left that can stack windows, and the aux column of windows
-# on the right. See README-main-stacked.md.
+# A mimi tiling layout: a main area on the left that stacks windows, and an aux column on the right. Needs
+# [tiling.stackbar]. Setup, features and the mouse actions are in README-main-stacked.md.
 #
 # Usage: main-stacked.rb [ratio=0.5] [top=0] [right=0] [bottom=0] [left=0]
-#
-# Reserved edges: points kept clear at a display edge for something other than
-# tiled windows, such as a status bar: top=32. For one display only, give it
-# its own [[tiling.layouts]].
-#
-# Stacking: main holds one or more windows in the same frame, and only one is
-# shown at a time. Main always keeps at least one window. Requires
-# [tiling.stackbar] to draw main's hidden windows.
-#
-# Ratio: main's share of the width, 0.5 unless given. Neither main nor aux
-# gets narrower than MIN_WIDTH, or than the widest minimum mimi has learned for
-# a window there. With only main, it fills the display; a lone window fills it
-# without the gap.
-#
-# Closing: when the focused window closes, focus goes to a neighbor.
-#   aux       the aux window below it, or above; main if aux is now empty
-#   main      the next window in main's stack; if main is now empty, the first
-#             aux window moves into it and takes focus
-#
-# Commands (mimi tiling cmd ...):
-#   stack           move the focused aux window into main
-#   unstack         move the focused window in main to the aux column's bottom
-#   stack_next      focus the next window in main's stack
-#   stack_prev      focus the previous window in main's stack
-#   swap            trade the focused aux window with the main window, or the
-#                   main window with the top aux window; focus stays in place
-#   move up/down    move the focused aux window up or down one place
-#   ratio +0.05     widen main; a negative value narrows it
-#   ratio reset     return to the ratio given on the command line
-#   togglemax       fill the display with the focused window until toggled off
-#                   or focus moves
-#   togglefloat     leave the focused window untiled where it is, or tile it
-#                   again at the bottom of the aux column
-#
-# Mouse (with tiling.relayout_on_drag):
-#   drag the edge between main and aux   set the ratio
-#   drag an aux window to main           stack it into main
-#   shift-drag an aux window to main     swap it in
-#   drag an aux window up or down        move it to where it landed
+# Commands: stack, unstack, stack_next, stack_prev, swap, move up|down, ratio +0.05|-0.05|reset, togglemax, togglefloat
 
-require 'json'
-require 'open3'
+require "json"
+require "open3"
 
-# A rectangle in points: a window's frame or an area of a display
+# Script defaults for ratio and reserved edges.
+DEFAULTS = {ratio: 0.5, top: 0.0, right: 0.0, bottom: 0.0, left: 0.0}.freeze
+
+# Narrowest a column may get, in points.
+MIN_WIDTH = 500
+
+# A rectangle in points: a window's frame or an area of a display.
+#
+# @attr_reader x [Numeric] the left edge
+# @attr_reader y [Numeric] the top edge
+# @attr_reader width [Numeric]
+# @attr_reader height [Numeric]
 Frame = Data.define(:x, :y, :width, :height) do
-  # Build a frame from a hash as mimi sends it
-  def self.from(hash) = new(**hash.slice(*members))
+  # Builds a frame from a hash as mimi sends it.
+  #
+  # @param raw [Hash{Symbol => Numeric}] a frame from mimi's JSON; keys other than x, y, width and height are ignored
+  def self.from(raw) = new(**raw.slice(*members))
 
-  # Shrink the frame by the given points at each edge
+  # Shrinks the frame by the given points at each edge.
   def inset(top, right, bottom, left)
     with(x: x + left, y: y + top, width: width - left - right, height: height - top - bottom)
   end
 
-  # Find the frame's center, as [x, y]
+  # Finds the frame's center, as [x, y].
   def center = [x + (width / 2.0), y + (height / 2.0)]
 
-  # Round the frame to whole points, as a hash for the layout output
+  # Rounds the frame to whole points for the layout output.
+  #
+  # @return [Hash{Symbol => Integer}] x, y, width and height
   def to_points = to_h.transform_values(&:round)
 end
 
-# The layout's memory between passes, as saved in the output's state
-State = Struct.new(:main, :aux, :floating, :ratio, :focused, :maximized)
+# The fields State and Output share: the layout's memory between passes, saved in the output's state.
+STATE_FIELDS = %i[main aux floating ratio focused maximized].freeze
+
+# Last pass's state, read-only.
+#
+# @attr_reader main [Array<Integer>] window ids in main's stack, in stack order
+# @attr_reader aux [Array<Integer>] window ids in the aux column, top to bottom
+# @attr_reader floating [Array<Integer>] window ids left untiled
+# @attr_reader ratio [Float] main's share of the width
+# @attr_reader focused [Integer, nil] the focused window
+# @attr_reader maximized [Integer, nil] the window filling the display
+State = Data.define(*STATE_FIELDS)
+
+# This pass's state, built up as the pass runs. Its first fields are STATE_FIELDS, as documented on State; the last two
+# are for mimi.
+#
+# @attr focus [Integer, nil] a window to focus now; nil leaves focus alone
+# @attr target [Hash, nil] during a drag, the window to highlight as the drop location:
+#   {window: id, action: "stack"|"swap"|"insert"}
+Output = Struct.new(*STATE_FIELDS, :focus, :target)
+
+# One display's input, read-only all the way down.
+#
+# @attr_reader event [Hash{Symbol => Object}] the event or command, as mimi sent it
+# @attr_reader kind [String] the event's kind, such as "command" or "window_focus"
+# @attr_reader command [String, nil] the command's name; nil unless it's a command the focused window can take
+# @attr_reader args [Array] the command's arguments
+# @attr_reader by_id [Hash{Integer => Hash}] the open windows, keyed by window id
+# @attr_reader focused [Integer, nil] the focused window
+# @attr_reader gap [Float] points between windows, and around them at the usable area's edges
+# @attr_reader usable [Frame] the display's visible area minus the reserved edges
+# @attr_reader content [Frame] the usable area minus the gap at each edge
+# @attr_reader was [State] last pass's state, with replaced tab ids updated
+# @attr_reader base_ratio [Float] the ratio from the script arguments, for `ratio reset`
+Input = Data.define(
+  # General
+  :event, :kind, :command, :args, :by_id, :focused, :gap, :usable, :content,
+  # This layout (main-stacked)
+  :was, :base_ratio
+) do
+  # Builds the input from one display's parsed JSON.
+  #
+  # @param options [Hash{Symbol => Float}] the script arguments, as Runner.parse returns them
+  def self.from(raw, options)
+    event = raw[:event]
+    kind = event[:kind]
+    args = event.fetch(:args, []).freeze
+
+    # Turns an array of hashes containing window info into a hash keyed by the window's ID:
+    # [{number: 41, ...}, {number: 99, ...}] -> {41: {}, 99: {}}.
+    by_id = raw[:windows].to_h { [it[:number], it] }.freeze
+
+    # Each tab in a tabbed window has its own window ID. Simplify mimi's "replaced" array to a hash:
+    # [{was: 50, window: 63}] -> {50: 63}.
+    replaced = raw.fetch(:replaced, []).to_h { [it[:was], it[:window]] }.freeze
+
+    # Last pass's state, with replaced tab ids updated.
+    prev_state = raw[:state] || {main: [], aux: [], floating: [], ratio: options[:ratio]}
+    was = State.new(
+      main: prev_state[:main].map { replaced[it] || it }.freeze,
+      aux: prev_state[:aux].map { replaced[it] || it }.freeze,
+      floating: prev_state[:floating].map { replaced[it] || it }.freeze,
+      ratio: prev_state[:ratio],
+      focused: replaced[prev_state[:focused]] || prev_state[:focused],
+      maximized: replaced[prev_state[:maximized]] || prev_state[:maximized]
+    )
+
+    # Changes mimi's "focused" value from a window index to a window id. When no window is focused, mimi sends -1.
+    focused = raw[:windows][raw[:focused]][:number] unless raw[:focused].negative?
+
+    # Ensure that an incoming command can actually take effect.
+    command_name = event[:name] if kind == "command"
+    command =
+      if focused.nil?
+        nil # Commands only act on a focused window.
+      elsif was.floating.include?(focused) && command_name != "togglefloat"
+        nil # A floating window only takes togglefloat.
+      else
+        command_name
+      end
+
+    # The usable area is the visible area minus reserved space; the content area is that minus the gap at each edge.
+    gap = (raw[:gap] || 0).to_f
+    visible = Frame.from(raw[:display][:visible])
+    usable = visible.inset(options[:top], options[:right], options[:bottom], options[:left])
+    content = usable.inset(gap, gap, gap, gap)
+
+    new(event:, kind:, command:, args:, by_id:, focused:, gap:, usable:, content:, was:, base_ratio: options[:ratio])
+  end
+
+  # Checks whether a window is open on this display.
+  def open?(id) = by_id.key?(id)
+end
+
+# Calculates the new layout for mimi. Every method takes one display's Input as `input`; commands also take this pass's
+# Output as `out`, and change it.
+module Layout
+  module_function
+
+  # Runs one pass over a display's input.
+  #
+  # @return [Hash{Symbol => Object}] the output hash for mimi
+  def run(input)
+    return {frames: [], state: nil} if input.by_id.empty?
+
+    reconcile(input)
+  end
+
+  # ===========================================================================
+  # STAGE 1: RECONCILE
+  # ===========================================================================
+
+  # Starts this pass's state from last pass's, dropping closed windows. An emptied main takes the first aux window; new
+  # windows join aux.
+  def reconcile(input)
+    floating = input.was.floating.select { input.open?(it) }
+    if input.command == "togglefloat"
+      floating = floating.include?(input.focused) ? floating - [input.focused] : floating + [input.focused]
+    end
+    ids = input.by_id.keys - floating
+    main = input.was.main & ids
+    aux = input.was.aux & ids
+    focused = input.focused unless floating.include?(input.focused)
+    main = [aux.first || focused || ids.first].compact if main.empty?
+    aux -= main
+    new = ids - main - aux
+
+    Output.new(main:, aux: aux + new, floating:, ratio: input.was.ratio,
+      maximized: kept_maximized(input, ids))
+  end
+
+  # Keeps last pass's maximized window unless it closed, floats, or lost focus.
+  #
+  # @param tiled [Array<Integer>] this pass's tiled window ids
+  # @return [Integer, nil] the window to keep maximized
+  def kept_maximized(input, tiled)
+    current = input.was.maximized
+    return unless tiled.include?(current)
+    # Focus moved to another window here.
+    return if input.kind == "window_focus" && input.focused && input.focused != current
+
+    current
+  end
+end
+
+###############################################################################
+###############################################################################
+###############################################################################
+###############################################################################
+#### BEGIN: TO BE REPLACED
+####
+PassState = Struct.new(:main, :aux, :floating, :ratio, :focused, :maximized)
 
 # One pass over one display's input: the input read in initialize, the next
 # state built and printed in call
@@ -86,7 +213,7 @@ class Pass
     # What happened: the event or command
     @event = input[:event]
     @kind = @event[:kind]
-    @command = @event[:name] if @kind == 'command'
+    @command = @event[:name] if @kind == "command"
     @args = @event.fetch(:args, [])
 
     # The open windows and focus
@@ -98,7 +225,7 @@ class Pass
     # Native tabs are windows of their own with their own window IDs. When an
     # active tab changes, mimi reports the old window ID as "replaced".
     @selected_tab_changes = input.fetch(:replaced, []).to_h { [it[:was], it[:window]] }
-    @was = State.new(
+    @was = PassState.new(
       main: state.fetch(:main, []).map { selected_tab_id(it) },
       aux: state.fetch(:aux, []).map { selected_tab_id(it) },
       floating: state.fetch(:floating, []).map { selected_tab_id(it) },
@@ -109,7 +236,7 @@ class Pass
 
     # Commands on the focused window; a floating one takes only togglefloat
     floats = @was.floating.include?(@focused)
-    @focused_command = @command if @focused && (!floats || @command == 'togglefloat')
+    @focused_command = @command if @focused && (!floats || @command == "togglefloat")
 
     # The usable area is the visible area minus reserved space; the content
     # area is the usable area minus the gap at each edge
@@ -122,22 +249,22 @@ class Pass
   # Build the next state from the event, then the output from it
   def call
     # An empty display resets to the base ratio
-    return { frames: [], state: nil } if @by_id.empty?
+    return {frames: [], state: nil} if @by_id.empty?
 
     @next = reconcile
     # `togglefloat` acts in reconcile, since it changes which windows tile
     case @focused_command
-    when 'stack' then stack(@focused)
-    when 'unstack' then unstack
-    when 'swap' then focus = swap(@focused)
-    when 'move' then move
-    when 'stack_next' then focus = stack_step(1)
-    when 'stack_prev' then focus = stack_step(-1)
-    when 'togglemax' then toggle_max
+    when "stack" then stack(@focused)
+    when "unstack" then unstack
+    when "swap" then focus = swap(@focused)
+    when "move" then move
+    when "stack_next" then focus = stack_step(1)
+    when "stack_prev" then focus = stack_step(-1)
+    when "togglemax" then toggle_max
     end
-    change_ratio if @command == 'ratio'
-    target = drag if @kind == 'window_move'
-    resize if @kind == 'window_resize'
+    change_ratio if @command == "ratio"
+    target = drag if @kind == "window_move"
+    resize if @kind == "window_resize"
     focus ||= focus_after_close
     finish(focus, target)
   end
@@ -152,7 +279,7 @@ class Pass
   # An emptied main takes the first aux window; new windows join aux.
   def reconcile
     floating = @was.floating.select { open?(it) }
-    if @focused_command == 'togglefloat'
+    if @focused_command == "togglefloat"
       floating = floating.include?(@focused) ? floating - [@focused] : floating + [@focused]
     end
     ids = @by_id.keys - floating
@@ -162,8 +289,8 @@ class Pass
     main = [aux.first || focused || ids.first].compact if main.empty?
     aux -= main
     new = ids - main - aux
-    State.new(main:, aux: aux + new, floating:, ratio: @was.ratio,
-              maximized: kept_maximized(ids))
+    PassState.new(main:, aux: aux + new, floating:, ratio: @was.ratio,
+      maximized: kept_maximized(ids))
   end
 
   # Keep last pass's maximized window unless it closed, floats, or lost focus
@@ -171,7 +298,7 @@ class Pass
     current = @was.maximized
     return unless tiled.include?(current)
     # Focus moved to another window here
-    return if @kind == 'window_focus' && @focused && @focused != current
+    return if @kind == "window_focus" && @focused && @focused != current
 
     current
   end
@@ -222,20 +349,20 @@ class Pass
     return unless @next.aux.include?(@focused)
 
     at = @next.aux.index(@focused)
-    to = at + { 'up' => -1, 'down' => 1 }.fetch(@args.first, 0)
+    to = at + {"up" => -1, "down" => 1}.fetch(@args.first, 0)
     @next.aux[at], @next.aux[to] = @next.aux[to], @next.aux[at] if to.between?(0, @next.aux.size - 1)
   end
 
   # Fill the display with the focused window, or stop if it does (`togglemax`)
   def toggle_max
-    @next.maximized = @was.maximized == @focused ? nil : @focused
+    @next.maximized = (@was.maximized == @focused) ? nil : @focused
   end
 
   # Widen or narrow main, or return to the base ratio (`ratio`)
   def change_ratio
     return if @next.aux.empty?
 
-    if @args.first == 'reset'
+    if @args.first == "reset"
       @next.ratio = @base_ratio
     else
       @next.ratio += Float(@args.first, exception: false).to_f
@@ -252,19 +379,19 @@ class Pass
       next unless @next.aux.include?(id)
 
       center_x, center_y = frame_of(id).center
-      center_x < boundary ? drag_to_main(id) : drag_to_aux(id, center_y)
+      (center_x < boundary) ? drag_to_main(id) : drag_to_aux(id, center_y)
     end.last
   end
 
   # Swap a window dragged to main if shift is held, else stack; returns target
   def drag_to_main(id)
     out = stack_front(@next.main)
-    if @event.fetch(:modifiers, []).include?('shift')
+    if @event.fetch(:modifiers, []).include?("shift")
       swap(id)
-      { window: out, action: 'swap' }
+      {window: out, action: "swap"}
     else
       stack(id)
-      { window: out, action: 'stack' }
+      {window: out, action: "stack"}
     end
   end
 
@@ -274,7 +401,7 @@ class Pass
     at = ((center_y - @content.y) / (aux_height + @gap)).floor.clamp(0, @next.aux.size - 1)
     return if @next.aux[at] == id
 
-    target = { window: @next.aux[at], action: 'insert' }
+    target = {window: @next.aux[at], action: "insert"}
     @next.aux.delete(id)
     @next.aux.insert(at, id)
     target
@@ -297,7 +424,7 @@ class Pass
     gone = @was.focused
     return if gone.nil? || open?(gone)
     # The window moved off this display, taking focus with it
-    return if @kind != 'window_closed' && @focused.nil?
+    return if @kind != "window_closed" && @focused.nil?
 
     if (at = @was.aux.index(gone))
       # Nearest first: the windows below it, then the ones above
@@ -329,11 +456,11 @@ class Pass
 
     # Frames rounded to whole points; optional fields only when set
     output = {
-      frames: frames.map { |id, frame| { number: id, frame: frame.to_points } },
+      frames: frames.map { |id, frame| {number: id, frame: frame.to_points} },
       state: @next.to_h
     }
     output[:focus] = focus if focus
-    output[:stacks] = [{ windows: @next.main.dup, active: stack_front(@next.main, focus) }] if @next.main.size > 1
+    output[:stacks] = [{windows: @next.main.dup, active: stack_front(@next.main, focus)}] if @next.main.size > 1
     output[:target] = target if target
     output[:unmanaged] = @next.floating.sort if @next.floating.any?
     output
@@ -406,28 +533,43 @@ class Pass
   # Check whether drags act; a maximized window's frame isn't the layout
   def dragging? = !@next.aux.empty? && !open?(@was.maximized)
 end
+####
+#### END: TO BE REPLACED
+###############################################################################
+###############################################################################
+###############################################################################
+###############################################################################
 
-# Runs the layout: per input line from mimi, or once from a terminal
+# Runs the layout: per input line from mimi, or once from a terminal.
 module Runner
   module_function
 
-  # Parse the command line's name=value pairs into the ratio and reserved edges
+  # Parses the command line's name=value pairs over the defaults.
+  #
+  # @param args [Array<String>] the script arguments, such as "ratio=0.6"
+  # @return [Hash{Symbol => Float}] DEFAULTS with the given values replaced
+  # @raise [ArgumentError] when a name is unknown or has no value
   def parse(args)
-    options = args.to_h do |arg|
-      name, value = arg.split('=', 2)
-      known = value && (name == 'ratio' || Pass::EDGES.include?(name.to_sym))
-      raise ArgumentError, "unknown argument: #{arg}" unless known
+    options = DEFAULTS.dup
+    args.each do |arg|
+      name, value = arg.split("=", 2)
+      key = name.to_sym
+      raise ArgumentError, "unknown argument: #{arg}" unless DEFAULTS.key?(key) && value
 
-      [name.to_sym, Float(value)]
+      options[key] = Float(value)
     end
-    [options.delete(:ratio) || 0.5, options]
+
+    options
   end
 
-  # Run a pass per input line until stdin closes, or once from a terminal
+  # Runs a pass per input line until stdin closes, or once from a terminal.
+  #
+  # @yieldparam raw [Hash{Symbol => Object}] one display's parsed input
+  # @yieldreturn [Hash{Symbol => Object}] the output hash for mimi
   def serve(&pass)
     return run_once(pass) if $stdin.tty?
 
-    # JSON is UTF-8 even when there's no locale, as under launchd
+    # JSON is UTF-8 even when there's no locale, as under launchd.
     $stdin.set_encoding(Encoding::UTF_8)
     $stdin.each_line do |line|
       next if line.strip.empty?
@@ -437,21 +579,28 @@ module Runner
     end
   end
 
-  # Lay out the desktop once from mimi's preview inputs and apply the frames
+  # Lays out the desktop once from mimi's preview inputs and applies the frames.
+  #
+  # @param pass [Proc] builds the output hash from one display's parsed input
   def run_once(pass)
-    inputs = JSON.parse(mimi('tiling', 'preview', '--input'), symbolize_names: true)
+    inputs = JSON.parse(mimi("tiling", "preview", "--input"), symbolize_names: true)
     frames = inputs.flat_map { pass.call(it)[:frames] }
-    mimi('action', 'apply_frames', stdin: JSON.generate(frames)) unless frames.empty?
+    mimi("action", "apply_frames", stdin: JSON.generate(frames)) unless frames.empty?
   end
 
-  # Run mimi, raising if it fails; returns what it printed
-  def mimi(*args, stdin: '')
-    stdout, status = Open3.capture2('mimi', *args, stdin_data: stdin)
-    raise "mimi #{args.join(' ')} failed" unless status.success?
+  # Runs mimi with the given arguments.
+  #
+  # @return [String] what mimi printed
+  # @raise [RuntimeError] when mimi exits with an error
+  def mimi(*args, stdin: "")
+    stdout, status = Open3.capture2("mimi", *args, stdin_data: stdin)
+    raise "mimi #{args.join(" ")} failed" unless status.success?
 
     stdout.force_encoding(Encoding::UTF_8)
   end
 end
 
-ratio, reserved = Runner.parse(ARGV)
-Runner.serve { Pass.new(it, ratio, reserved).call }
+if $PROGRAM_NAME == __FILE__
+  options = Runner.parse(ARGV)
+  Runner.serve { Pass.new(it, options[:ratio], options).call } # temp
+end

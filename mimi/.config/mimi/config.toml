@@ -42,9 +42,7 @@ relayout_on_drag = true
 gap = 10
 
 # Per-display or per-space layout overrides; last match wins.
-# Reserve points at an edge for a status bar on every display:
-#   layout = "~/.config/mimi/tiling/main-stacked.rb ratio=0.5 top=32"
-# Keep tiling centered on an ultrawide that is display 2:
+# Keep tiling centered on an ultrawide at display 2:
 # [[tiling.layouts]]
 # display = 2
 # layout = "~/.config/mimi/tiling/main-stacked.rb ratio=0.5 left=600 right=600"
