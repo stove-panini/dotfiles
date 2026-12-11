@@ -22,21 +22,21 @@ MIN_WIDTH = 500
 # @attr_reader y [Numeric] the top edge
 # @attr_reader width [Numeric]
 # @attr_reader height [Numeric]
-Frame = Data.define(:x, :y, :width, :height) do
-  # Builds a frame from one of mimi's frame hashes.
+Rect = Data.define(:x, :y, :width, :height) do
+  # Builds a rect from a rectangle hash in mimi's JSON, such as a window's frame.
   #
-  # @param raw [Hash{Symbol => Numeric}] a frame from mimi's JSON; keys other than x, y, width and height are ignored
+  # @param raw [Hash{Symbol => Numeric}] a rectangle from mimi's JSON; keys other than x, y, width and height are ignored
   def self.from(raw) = new(**raw.slice(*members))
 
-  # Shrinks the frame by the given points at each edge.
+  # Shrinks the rect by the given points at each edge.
   def inset(top, right, bottom, left)
     with(x: x + left, y: y + top, width: width - left - right, height: height - top - bottom)
   end
 
-  # Finds the frame's center, as [x, y].
+  # Finds the rect's center, as [x, y].
   def center = [x + (width / 2.0), y + (height / 2.0)]
 
-  # Rounds the frame to whole points for the layout output.
+  # Rounds the rect to whole points for the layout output.
   #
   # @return [Hash{Symbol => Integer}] x, y, width and height
   def to_points = to_h.transform_values(&:round)
@@ -59,9 +59,9 @@ State = Data.define(*STATE_FIELDS)
 # are for mimi.
 #
 # @attr to_focus [Integer, nil] a window to focus now; nil leaves focus alone
-# @attr target [Hash, nil] during a drag, the window to highlight as the drop location:
-#   {window: id, action: "stack"|"swap"|"insert"}
-Output = Struct.new(*STATE_FIELDS, :to_focus, :target)
+# @attr to_highlight [Hash, nil] during a drag into main, the stack's window for mimi to highlight, sent as target:
+#   {window: id, action: "stack"}
+Output = Struct.new(*STATE_FIELDS, :to_focus, :to_highlight)
 
 # One display's input, read-only all the way down.
 #
@@ -72,8 +72,8 @@ Output = Struct.new(*STATE_FIELDS, :to_focus, :target)
 # @attr_reader by_id [Hash{Integer => Hash}] the open windows, keyed by window id
 # @attr_reader focused [Integer, nil] the focused window
 # @attr_reader gap [Float] points between windows, and around them at the usable area's edges
-# @attr_reader usable [Frame] the display's visible area minus the reserved edges
-# @attr_reader content [Frame] the usable area minus the gap at each edge
+# @attr_reader usable [Rect] the display's visible area minus the reserved edges
+# @attr_reader content [Rect] the usable area minus the gap at each edge
 # @attr_reader was [State] last pass's state, with replaced tab ids updated
 # @attr_reader base_ratio [Float] the ratio from the script arguments, for `ratio reset`
 Input = Data.define(
@@ -116,7 +116,7 @@ Input = Data.define(
 
     # The usable area is the visible area minus reserved space; the content area is that minus the gap at each edge.
     gap = (raw[:gap] || 0).to_f
-    visible = Frame.from(raw[:display][:visible])
+    visible = Rect.from(raw[:display][:visible])
     usable = visible.inset(options[:top], options[:right], options[:bottom], options[:left])
     content = usable.inset(gap, gap, gap, gap)
 
@@ -127,7 +127,7 @@ Input = Data.define(
   def open?(id) = by_id.key?(id)
 
   # Reads where a window is on screen.
-  def frame_of(id) = Frame.from(by_id[id][:frame])
+  def frame_of(id) = Rect.from(by_id[id][:frame])
 
   # Measures the width main and aux share, the gap between them excluded.
   def inner = content.width - gap
@@ -144,6 +144,19 @@ Input = Data.define(
   #
   # @param count [Integer] the number of aux windows
   def aux_height(count) = (content.height - (gap * (count - 1))) / count
+
+  # Finds the aux slot a dragged window aims at.
+  #
+  # @param top [Numeric] the dragged window's top edge
+  # @param count [Integer] the number of aux windows
+  def aux_slot(top, count)
+    height = aux_height(count)
+    # Aim with the center of a slot-sized box at the window's top edge: for an aux window, its own center.
+    aim = top + (height / 2)
+    # One slot plus the gap below it.
+    pitch = height + gap
+    ((aim - content.y) / pitch).floor.clamp(0, count - 1)
+  end
 
   # Checks whether a moved or resized window can change the layout: aux needs windows, and nothing is maximized.
   def frame_change_ok?(aux) = !aux.empty? && !open?(was.maximized)
@@ -184,7 +197,7 @@ module Layout
       end
 
     case input.kind
-    when "window_move" then out.target = drag(input, out.main, out.aux)
+    when "window_move" then out.to_highlight = drag(input, out.main, out.aux)
     when "window_resize" then resize(input, out)
     end
 
@@ -339,34 +352,39 @@ module Layout
     nil
   end
 
-  # Acts on dragged aux windows: one dropped in main stacks there, one moved within aux takes the slot under it.
+  # Moves dragged tiled windows: aux to main stacks, within aux reorders, main to aux unstacks.
   #
-  # @return [Hash, nil] the last drag's target for mimi to highlight, as {window:, action:}
+  # @return [Hash, nil] the stack's window for mimi to highlight; a marked aux window would look like a drop onto it
   def drag(input, main, aux)
     return unless input.frame_change_ok?(aux)
 
-    # The line between main and aux is last pass's.
+    # The first dragged tiled window; floating ones don't tile.
+    id = input.event.fetch(:windows, []).find { main.include?(it) || aux.include?(it) }
+    return if id.nil?
+
+    # The dividing line between main and aux: the windows sit where last pass's ratio put them.
     boundary = input.content.x + (input.inner * input.was.ratio)
-    target = nil
-    input.event.fetch(:windows, []).each do |id|
-      next unless aux.include?(id)
-
-      center_x, center_y = input.frame_of(id).center
-      if center_x < boundary
-        target = {window: input.stack_front(main), action: "stack"}
-        stack(id, main, aux)
-      else
-        # The slot the center is in, counting the gap below a slot as part of it.
-        at = ((center_y - input.content.y) / (input.aux_height(aux.size) + input.gap)).floor.clamp(0, aux.size - 1)
-        next if aux[at] == id
-
-        target = {window: aux[at], action: "insert"}
-        aux.delete(id)
-        aux.insert(at, id)
-      end
+    frame = input.frame_of(id)
+    from_aux = aux.include?(id)
+    to_main = frame.center.first < boundary
+    if from_aux && to_main
+      # Aux to main: stack.
+      front = input.stack_front(main)
+      stack(id, main, aux)
+      return {window: front, action: "stack"}
+    elsif from_aux
+      # Aux to aux: reorder.
+      to = input.aux_slot(frame.y, aux.size)
+      aux.delete(id)
+      aux.insert(to, id)
+    elsif !to_main && main.size > 1
+      # Main to aux: unstack, keeping main's last window. Aux gains a slot.
+      to = input.aux_slot(frame.y, aux.size + 1)
+      main.delete(id)
+      aux.insert(to, id)
     end
 
-    target
+    nil
   end
 
   # Takes the ratio from a resized window's width.
@@ -423,7 +441,7 @@ module Layout
     }
     output[:focus] = out.to_focus if out.to_focus
     output[:stacks] = [{windows: out.main, active: input.stack_front(out.main, out.to_focus)}] if out.main.size > 1
-    output[:target] = out.target if out.target
+    output[:target] = out.to_highlight if out.to_highlight
     output[:unmanaged] = out.floating.sort if out.floating.any?
 
     output
@@ -448,7 +466,7 @@ module Layout
   # Places every window: main's stack on the left, aux top to bottom on the right, and a maximized window across the
   # usable area in place of its tiled frame.
   #
-  # @return [Hash{Integer => Frame}] each window's frame, by id
+  # @return [Hash{Integer => Rect}] each window's frame, by id
   def frames(input, out)
     # The ratio in points: main's share of the width the columns split.
     main_width = (input.inner * out.ratio).round
@@ -465,7 +483,7 @@ module Layout
     out.aux.each_with_index do |id, at|
       height = input.aux_height(out.aux.size)
       y = input.content.y + (at * (height + input.gap))
-      frames[id] = Frame.new(x: input.content.x + main_width + input.gap, y:, width: input.inner - main_width, height:)
+      frames[id] = Rect.new(x: input.content.x + main_width + input.gap, y:, width: input.inner - main_width, height:)
     end
 
     # It stays in front because it has focus; reconcile clears maximized when focus moves.

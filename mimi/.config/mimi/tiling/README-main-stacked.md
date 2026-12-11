@@ -62,7 +62,8 @@ layout = "~/.config/mimi/tiling/main-stacked.rb ratio=0.5 left=600 right=600"
   points, or than the widest minimum an app in it has refused to go below.
 - **Mouse** (with `tiling.relayout_on_drag`). Drag the edge between the
   columns to set the ratio. Drag an aux window to main to stack it, or up
-  or down to reorder.
+  or down to reorder. Drag a window in main's stack to aux to unstack it at
+  that slot; main's last window stays.
 - **Maximize.** `togglemax` fills the display with the focused window until
   you run it again or focus another window.
 - **Float.** `togglefloat` leaves the focused window untiled where it is, or
