@@ -61,8 +61,8 @@ layout = "~/.config/mimi/tiling/main-stacked.rb ratio=0.5 left=600 right=600"
   reset` returns to the starting ratio. No column gets narrower than 500
   points, or than the widest minimum an app in it has refused to go below.
 - **Mouse** (with `tiling.relayout_on_drag`). Drag the edge between the
-  columns to set the ratio. Drag an aux window to main to stack it, or
-  shift-drag it to swap it in. Drag it up or down to reorder.
+  columns to set the ratio. Drag an aux window to main to stack it, or up
+  or down to reorder.
 - **Maximize.** `togglemax` fills the display with the focused window until
   you run it again or focus another window.
 - **Float.** `togglefloat` leaves the focused window untiled where it is, or
@@ -76,29 +76,30 @@ layout = "~/.config/mimi/tiling/main-stacked.rb ratio=0.5 left=600 right=600"
 mimi writes one JSON line to the layout's stdin per display whenever
 something happens: a window opens, closes, gets focus or is dragged, or a
 command runs. For each, the layout writes back one line with a frame for every
-window. `Runner` handles the lines; a `Pass` turns one input into one output:
+window. `Runner` handles the lines; `Input.from` reads one, and `Layout.run`
+turns it into one output:
 
 ```
                   input JSON
                        │
                        v
-┌─ Pass.new: read the input ───────────────────┐
-│ event              @kind, @command, @args    │
-│ windows, focused   @by_id, @focused          │
-│ display, gap       @usable, @content, @gap   │
-│ state              @was                      │
+┌─ Input.from: read the input, read-only ──────┐
+│ event              kind, command, args       │
+│ windows, focused   by_id, focused            │
+│ display, gap       usable, content, gap      │
+│ state              was: last pass's State    │
 └──────────────────────┬───────────────────────┘
                        v
-┌─ Pass#call: build @next ─────────────────────┐
-│ reconcile          start from @was, drop     │
+┌─ Layout.run: build out, an Output ───────────┐
+│ reconcile          start from was, drop      │
 │                    closed windows, add new   │
-│ handlers           commands, ratio, drags    │
+│ commands, events   commands, drags, resizes  │
 │ focus_after_close  pick a neighbor to focus  │
 └──────────────────────┬───────────────────────┘
                        v
-┌─ finish: derive the output from @next ───────┐
+┌─ finish: build the output hash from out ─────┐
 │ frames, stacks, floats, focus, drag target   │
-│ state: @next itself                          │
+│ state: out's saved fields                    │
 └──────────────────────┬───────────────────────┘
                        v
                   output JSON
@@ -106,9 +107,9 @@ window. `Runner` handles the lines; a `Pass` turns one input into one output:
 
 The layout keeps nothing in memory between passes, even in resident mode. What
 it must remember goes into the output's `state`, which mimi hands back as the
-next pass's `@was`.
+next pass's `input.was`.
 
-Windows go in two nested areas. The **usable area** (`@usable`) is the
+Windows go in two nested areas. The **usable area** (`input.usable`) is the
 display's visible area minus any reserved edges; a lone or maximized window
-fills it. The **content area** (`@content`) is the usable area minus the gap
-at each edge; main and aux tile in it.
+fills it. The **content area** (`input.content`) is the usable area minus the
+gap at each edge; main and aux tile in it.
