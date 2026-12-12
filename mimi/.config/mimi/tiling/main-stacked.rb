@@ -5,7 +5,7 @@
 # [tiling.stackbar]. Setup, features and the mouse actions are in README-main-stacked.md.
 #
 # Usage: main-stacked.rb [ratio=0.5] [top=0] [right=0] [bottom=0] [left=0]
-# Commands: stack, unstack, stack_next, stack_prev, swap, move up|down, ratio +0.05|-0.05|reset, togglemax, togglefloat
+# Commands: stack, unstack, stack_next, stack_prev, swap, move up|down, ratio +0.05|-0.05|reset, togglefloat
 
 require "json"
 require "open3"
@@ -43,14 +43,13 @@ Rect = Data.define(:x, :y, :width, :height) do
 end
 
 # The fields State and Output share: the layout's memory between passes, saved in the output's state.
-STATE_FIELDS = %i[main aux floating maximized focused ratio].freeze
+STATE_FIELDS = %i[main aux floating focused ratio].freeze
 
 # Last pass's state, read-only.
 #
 # @attr_reader main [Array<Integer>] window ids in main's stack, in stack order
 # @attr_reader aux [Array<Integer>] window ids in the aux column, top to bottom
 # @attr_reader floating [Array<Integer>] window ids left untiled
-# @attr_reader maximized [Integer, nil] the window filling the display
 # @attr_reader focused [Integer, nil] the focused window
 # @attr_reader ratio [Float] main's share of the width
 State = Data.define(*STATE_FIELDS)
@@ -104,7 +103,6 @@ Input = Data.define(
       main: prev_state[:main].map { replaced[it] || it }.freeze,
       aux: prev_state[:aux].map { replaced[it] || it }.freeze,
       floating: prev_state[:floating].map { replaced[it] || it }.freeze,
-      maximized: replaced[prev_state[:maximized]] || prev_state[:maximized],
       focused: replaced[prev_state[:focused]] || prev_state[:focused],
       ratio: prev_state[:ratio]
     )
@@ -158,8 +156,8 @@ Input = Data.define(
     ((aim - content.y) / pitch).floor.clamp(0, count - 1)
   end
 
-  # Checks whether a moved or resized window can change the layout: aux needs windows, and nothing is maximized.
-  def frame_change_ok?(aux) = !aux.empty? && !open?(was.maximized)
+  # Checks whether a moved or resized window can change the layout: aux needs windows.
+  def frame_change_ok?(aux) = !aux.empty?
 
   # Finds a column's narrowest allowed width: MIN_WIDTH, or its widest window minimum if that's wider.
   #
@@ -192,7 +190,6 @@ module Layout
       when "stack_next" then stack_step(input, out.main, 1)
       when "stack_prev" then stack_step(input, out.main, -1)
       when "togglefloat" then toggle_float(focused, out)
-      when "togglemax" then toggle_max(focused, out)
       when "ratio" then change_ratio(out, input.args.first, input.base_ratio)
       end
 
@@ -211,7 +208,7 @@ module Layout
   # ===========================================================================
 
   # Brings last pass's state up to date with the open windows: drops closed ones, tiles new ones into aux, refills an
-  # emptied main, and keeps the maximized window only while it's tiled and focused.
+  # emptied main.
   def reconcile(input)
     floating = input.was.floating & input.by_id.keys
     tiled = input.by_id.keys - floating
@@ -230,10 +227,8 @@ module Layout
 
     new_windows = tiled - main - kept_aux
     aux = kept_aux - main + new_windows
-    focus_moved = input.kind == "window_focus" && input.focused && input.focused != input.was.maximized
-    maximized = input.was.maximized if tiled.include?(input.was.maximized) && !focus_moved
 
-    Output.new(main:, aux:, floating:, ratio: input.was.ratio, maximized:)
+    Output.new(main:, aux:, floating:, ratio: input.was.ratio)
   end
 
   # ===========================================================================
@@ -324,15 +319,7 @@ module Layout
       out.floating << id
       # An emptied main takes the first aux window.
       out.main << out.aux.shift if out.main.empty? && out.aux.any?
-      out.maximized = nil if out.maximized == id
     end
-
-    nil
-  end
-
-  # Fills the display with a window, or stops if it already does (`togglemax`).
-  def toggle_max(id, out)
-    out.maximized = (out.maximized == id) ? nil : id
 
     nil
   end
@@ -463,8 +450,7 @@ module Layout
     nil
   end
 
-  # Places every window: main's stack on the left, aux top to bottom on the right, and a maximized window across the
-  # usable area in place of its tiled frame.
+  # Places every window: main's stack on the left, aux top to bottom on the right.
   #
   # @return [Hash{Integer => Rect}] each window's frame, by id
   def frames(input, out)
@@ -485,9 +471,6 @@ module Layout
       y = input.content.y + (at * (height + input.gap))
       frames[id] = Rect.new(x: input.content.x + main_width + input.gap, y:, width: input.inner - main_width, height:)
     end
-
-    # It stays in front because it has focus; reconcile clears maximized when focus moves.
-    frames[out.maximized] = input.usable if out.maximized
 
     frames
   end

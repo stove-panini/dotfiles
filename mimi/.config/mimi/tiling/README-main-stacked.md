@@ -64,8 +64,6 @@ layout = "~/.config/mimi/tiling/main-stacked.rb ratio=0.5 left=600 right=600"
   columns to set the ratio. Drag an aux window to main to stack it, or up
   or down to reorder. Drag a window in main's stack to aux to unstack it at
   that slot; main's last window stays.
-- **Maximize.** `togglemax` fills the display with the focused window until
-  you run it again or focus another window.
 - **Float.** `togglefloat` leaves the focused window untiled where it is, or
   tiles it again at the bottom of the aux column.
 - **Focus after closing.** When the focused window closes, focus goes to its
@@ -111,6 +109,5 @@ it must remember goes into the output's `state`, which mimi hands back as the
 next pass's `input.was`.
 
 Windows go in two nested areas. The **usable area** (`input.usable`) is the
-display's visible area minus any reserved edges; a lone or maximized window
-fills it. The **content area** (`input.content`) is the usable area minus the
+display's visible area minus any reserved edges; a lone window fills it. The **content area** (`input.content`) is the usable area minus the
 gap at each edge; main and aux tile in it.
