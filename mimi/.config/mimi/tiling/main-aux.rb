@@ -1,11 +1,11 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# A mimi tiling layout: a main area on the left that stacks windows, and an aux column on the right. Needs
-# [tiling.stackbar]. Setup, features and the mouse actions are in README-main-stacked.md.
+# A mimi tiling layout: one main window on the left, and aux on the right as a column or a deck of cards. The deck
+# needs [tiling.stackbar]. Setup, features and the mouse actions are in README-main-aux.md.
 #
-# Usage: main-stacked.rb [ratio=0.5] [top=0] [right=0] [bottom=0] [left=0]
-# Commands: stack, unstack, stack_next, stack_prev, swap, move up|down, ratio +0.05|-0.05|reset, togglefloat
+# Usage: main-aux.rb [ratio=0.5] [top=0] [right=0] [bottom=0] [left=0]
+# Commands: stack_next, stack_prev, swap, move up|down, ratio +0.05|-0.05|reset, togglefloat, toggledeck
 
 require "json"
 require "open3"
@@ -43,24 +43,26 @@ Rect = Data.define(:x, :y, :width, :height) do
 end
 
 # The fields State and Output share: the layout's memory between passes, saved in the output's state.
-STATE_FIELDS = %i[main aux floating focused ratio].freeze
+STATE_FIELDS = %i[main aux floating focused ratio deck].freeze
 
 # Last pass's state, read-only.
 #
-# @attr_reader main [Array<Integer>] window ids in main's stack, in stack order
+# @attr_reader main [Integer, nil] the main window; nil when every window floats
 # @attr_reader aux [Array<Integer>] window ids in the aux column, top to bottom
 # @attr_reader floating [Array<Integer>] window ids left untiled
 # @attr_reader focused [Integer, nil] the focused window
 # @attr_reader ratio [Float] main's share of the width
+# @attr_reader deck [Boolean] whether aux is drawn as a deck of cards instead of a column
 State = Data.define(*STATE_FIELDS)
 
-# This pass's state, built up as the pass runs. Its first fields are STATE_FIELDS, as documented on State; the last two
-# are for mimi.
+# This pass's state, built up as the pass runs. Its first fields are STATE_FIELDS, as documented on State; the last
+# three are for mimi.
 #
-# @attr to_focus [Integer, nil] a window to focus now; nil leaves focus alone
-# @attr to_highlight [Hash, nil] during a drag into main, the stack's window for mimi to highlight, sent as target:
-#   {window: id, action: "stack"}
-Output = Struct.new(*STATE_FIELDS, :to_focus, :to_highlight)
+# @attr to_focus [Integer, nil] a window for mimi to focus; nil leaves focus alone
+# @attr to_highlight [Hash, nil] the window a dragged swap trades with, for mimi to highlight, sent as target:
+#   {window: id, action: "swap"}
+# @attr to_raise [Integer, nil] the deck card a flip focuses, sent as the stack's active; nil keeps the active card
+Output = Struct.new(*STATE_FIELDS, :to_focus, :to_highlight, :to_raise)
 
 # One display's input, read-only all the way down.
 #
@@ -78,7 +80,7 @@ Output = Struct.new(*STATE_FIELDS, :to_focus, :to_highlight)
 Input = Data.define(
   # General
   :event, :kind, :command, :args, :by_id, :focused, :gap, :usable, :content,
-  # This layout (main-stacked)
+  # This layout (main-aux)
   :was, :base_ratio
 ) do
   # Builds the input from one display's parsed JSON.
@@ -98,13 +100,15 @@ Input = Data.define(
     replaced = raw.fetch(:replaced, []).to_h { [it[:was], it[:window]] }.freeze
 
     # Last pass's state, with replaced tab ids updated.
-    prev_state = raw[:state] || {main: [], aux: [], floating: [], ratio: options[:ratio]}
+    prev_state = raw[:state] || {main: nil, aux: [], floating: [], ratio: options[:ratio]}
     was = State.new(
-      main: prev_state[:main].map { replaced[it] || it }.freeze,
+      main: replaced[prev_state[:main]] || prev_state[:main],
       aux: prev_state[:aux].map { replaced[it] || it }.freeze,
       floating: prev_state[:floating].map { replaced[it] || it }.freeze,
       focused: replaced[prev_state[:focused]] || prev_state[:focused],
-      ratio: prev_state[:ratio]
+      ratio: prev_state[:ratio],
+      # A missing key means a column.
+      deck: prev_state.fetch(:deck, false)
     )
 
     # Changes mimi's "focused" value from a window index to a window id. When no window is focused, mimi sends -1.
@@ -130,13 +134,10 @@ Input = Data.define(
   # Measures the width main and aux share, the gap between them excluded.
   def inner = content.width - gap
 
-  # Picks a stack's front window: the window about to be focused, else the focused one, else the frontmost.
+  # Picks a stack's active card: its frontmost window.
   #
-  # @param stack [Array<Integer>] window ids, such as out.main
-  # @param to_focus [Integer, nil] the window about to be focused
-  def stack_front(stack, to_focus = nil)
-    ([to_focus, focused] & stack).first || stack.min_by { by_id[it][:order] || 0 }
-  end
+  # @param stack [Array<Integer>] window ids, such as out.aux
+  def active_card(stack) = stack.min_by { by_id[it][:order] || 0 }
 
   # Measures one aux window's height, with the gaps between them taken out.
   #
@@ -161,7 +162,7 @@ Input = Data.define(
 
   # Finds a column's narrowest allowed width: MIN_WIDTH, or its widest window minimum if that's wider.
   #
-  # @param ids [Array<Integer>] the column's windows, such as out.main
+  # @param ids [Array<Integer>] the column's windows, such as out.aux
   def min_column_width(ids) = (ids.map { by_id[it].dig(:minSize, :width).to_f } + [MIN_WIDTH]).max
 end
 
@@ -183,18 +184,17 @@ module Layout
     # Each command returns the window for mimi to focus, or nil.
     out.to_focus =
       case command
-      when "stack" then stack(focused, out.main, out.aux)
-      when "unstack" then unstack(focused, out.main, out.aux)
-      when "swap" then swap(focused, out.main, out.aux, input.stack_front(out.main))
+      when "swap" then swap(input, focused, out)
       when "move" then move(focused, out.aux, input.args.first)
-      when "stack_next" then stack_step(input, out.main, 1)
-      when "stack_prev" then stack_step(input, out.main, -1)
+      when "stack_next" then stack_step(input, out, 1)
+      when "stack_prev" then stack_step(input, out, -1)
       when "togglefloat" then toggle_float(focused, out)
       when "ratio" then change_ratio(out, input.args.first, input.base_ratio)
+      when "toggledeck" then toggle_deck(out)
       end
 
     case input.kind
-    when "window_move" then out.to_highlight = drag(input, out.main, out.aux)
+    when "window_move" then out.to_highlight = drag(input, out)
     when "window_resize" then resize(input, out)
     end
 
@@ -214,62 +214,35 @@ module Layout
     tiled = input.by_id.keys - floating
     tiled_focused = input.focused if tiled.include?(input.focused)
 
-    kept_main = input.was.main & tiled
     kept_aux = input.was.aux & tiled
+    # An emptied main takes the first aux window.
+    main = tiled.include?(input.was.main) ? input.was.main : kept_aux.first || tiled_focused || tiled.first
 
-    main =
-      if kept_main.empty?
-        # An emptied main takes the first aux window.
-        [kept_aux.first || tiled_focused || tiled.first].compact
-      else
-        kept_main
-      end
+    new_windows = tiled - [main] - kept_aux
+    aux = kept_aux - [main] + new_windows
 
-    new_windows = tiled - main - kept_aux
-    aux = kept_aux - main + new_windows
-
-    Output.new(main:, aux:, floating:, ratio: input.was.ratio)
+    Output.new(main:, aux:, floating:, ratio: input.was.ratio, deck: input.was.deck)
   end
 
   # ===========================================================================
   # STAGE 2: COMMANDS
   # ===========================================================================
 
-  # Moves an aux window to the top of main's stack (`stack`, a drag to main).
-  def stack(id, main, aux)
-    return unless aux.include?(id)
-
-    aux.delete(id)
-    main << id
-
-    nil
-  end
-
-  # Moves a window from main to the bottom of aux, as long as main keeps at least one window (`unstack`).
-  def unstack(id, main, aux)
-    return unless main.include?(id) && main.size > 1
-
-    main.delete(id)
-    aux << id
-
-    nil
-  end
-
-  # Trades a window with its partner: a main window with the top aux window, or an aux window with main's front (`swap`)
+  # Trades a window with its partner: main with the top aux window or the deck's active card, or an aux window with
+  # main (`swap`).
   #
-  # @param front [Integer] main's front window, the partner for an aux window
   # @return [Integer, nil] the partner; focus stays in place while the windows trade
-  def swap(id, main, aux, front)
-    return if aux.empty?
+  def swap(input, id, out)
+    return if out.aux.empty?
 
-    if main.include?(id)
-      partner = aux.first
-      main[main.index(id)] = partner
-      aux[aux.index(partner)] = id
+    if out.main == id
+      partner = out.deck ? input.active_card(out.aux) : out.aux.first
+      out.aux[out.aux.index(partner)] = id
+      out.main = partner
     else
-      partner = front
-      aux[aux.index(id)] = partner
-      main[main.index(partner)] = id
+      partner = out.main
+      out.aux[out.aux.index(id)] = partner
+      out.main = id
     end
 
     partner
@@ -292,15 +265,15 @@ module Layout
     nil
   end
 
-  # Picks the next or previous window in main's stack, wrapping around at either end (`stack_next`, `stack_prev`).
+  # Picks the next or previous card in aux's deck, wrapping around at either end (`stack_next`, `stack_prev`).
   #
-  # @param step [Integer] 1 for the next window, -1 for the previous
-  # @return [Integer, nil] the window for mimi to focus; nil when main has one window
-  def stack_step(input, main, step)
-    return unless main.size > 1
+  # @param step [Integer] 1 for the next card, -1 for the previous
+  # @return [Integer, nil] the card for mimi to focus; nil outside a deck of two or more
+  def stack_step(input, out, step)
+    return unless out.deck && out.aux.size > 1
 
-    at = main.index(input.stack_front(main))
-    main[(at + step) % main.size]
+    at = out.aux.index(input.active_card(out.aux))
+    out.to_raise = out.aux[(at + step) % out.aux.size]
   end
 
   # Floats a tiled window, or tiles a floating one to the bottom of aux (`togglefloat`).
@@ -308,18 +281,24 @@ module Layout
     if out.floating.include?(id)
       out.floating.delete(id)
       # The only tiled window goes in main.
-      if out.main.empty?
-        out.main << id
+      if out.main.nil?
+        out.main = id
       else
         out.aux << id
       end
     else
-      out.main.delete(id)
       out.aux.delete(id)
       out.floating << id
       # An emptied main takes the first aux window.
-      out.main << out.aux.shift if out.main.empty? && out.aux.any?
+      out.main = out.aux.shift if out.main == id
     end
+
+    nil
+  end
+
+  # Shows aux as a deck of cards, or as a column again (`toggledeck`).
+  def toggle_deck(out)
+    out.deck = !out.deck
 
     nil
   end
@@ -339,39 +318,41 @@ module Layout
     nil
   end
 
-  # Moves dragged tiled windows: aux to main stacks, within aux reorders, main to aux unstacks.
+  # Moves a dragged tiled window: aux to main or main to aux swaps, within aux's column reorders.
   #
-  # @return [Hash, nil] the stack's window for mimi to highlight; a marked aux window would look like a drop onto it
-  def drag(input, main, aux)
-    return unless input.frame_change_ok?(aux)
+  # @return [Hash, nil] the window a swap trades with, for mimi to highlight; a reorder marks none
+  def drag(input, out)
+    return unless input.frame_change_ok?(out.aux)
 
     # The first dragged tiled window; floating ones don't tile.
-    id = input.event.fetch(:windows, []).find { main.include?(it) || aux.include?(it) }
+    id = input.event.fetch(:windows, []).find { out.main == it || out.aux.include?(it) }
     return if id.nil?
 
     # The dividing line between main and aux: the windows sit where last pass's ratio put them.
     boundary = input.content.x + (input.inner * input.was.ratio)
     frame = input.frame_of(id)
-    from_aux = aux.include?(id)
+    from_aux = out.aux.include?(id)
     to_main = frame.center.first < boundary
-    if from_aux && to_main
-      # Aux to main: stack.
-      front = input.stack_front(main)
-      stack(id, main, aux)
-      return {window: front, action: "stack"}
+    # Main held over main, or a card dropped back on its deck.
+    return if !from_aux && to_main
+    return if from_aux && !to_main && out.deck
+
+    if from_aux && !to_main
+      # Aux to aux: reorder. Marks none: a marked aux window would look like a swap with it.
+      to = input.aux_slot(frame.y, out.aux.size)
+      out.aux.delete(id)
+      out.aux.insert(to, id)
+      partner = nil
     elsif from_aux
-      # Aux to aux: reorder.
-      to = input.aux_slot(frame.y, aux.size)
-      aux.delete(id)
-      aux.insert(to, id)
-    elsif !to_main && main.size > 1
-      # Main to aux: unstack, keeping main's last window. Aux gains a slot.
-      to = input.aux_slot(frame.y, aux.size + 1)
-      main.delete(id)
-      aux.insert(to, id)
+      # Aux to main: trade with main.
+      partner = swap(input, id, out)
+    else
+      # Main to aux: trade with the aimed slot's window, or the deck's active card.
+      partner = out.deck ? input.active_card(out.aux) : out.aux[input.aux_slot(frame.y, out.aux.size)]
+      swap(input, partner, out)
     end
 
-    nil
+    {window: partner, action: "swap"} if partner
   end
 
   # Takes the ratio from a resized window's width.
@@ -392,22 +373,23 @@ module Layout
   #
   # @return [Integer, nil] the window for mimi to focus
   def focus_after_close(input, main, aux)
-    gone = input.was.focused
-    return if gone.nil? || input.open?(gone)
+    was_focused = input.was.focused
+    return if was_focused.nil? || input.open?(was_focused)
     # It moved to another display and took focus with it.
     return if input.kind != "window_closed" && input.focused.nil?
 
-    if input.was.aux.include?(gone)
-      at = input.was.aux.index(gone)
+    if input.was.deck && input.was.aux.include?(was_focused)
+      # The deck's new active card; main once the deck is empty.
+      input.active_card(aux) || main
+    elsif input.was.aux.include?(was_focused)
+      at = input.was.aux.index(was_focused)
       # The window below it, else the one above; either may have closed with it.
       below = input.was.aux[at + 1]
       above = input.was.aux[at - 1] if at > 0
-      [below, above].find { aux.include?(it) } || input.stack_front(main)
-    elsif input.was.main.include?(gone)
-      at = input.was.main.index(gone)
-      # The window after it in the stack, else main's first: the top of the stack, or the aux window that refilled it.
-      after = input.was.main[at + 1]
-      main.include?(after) ? after : main.first
+      [below, above].find { aux.include?(it) } || main
+    elsif input.was.main == was_focused
+      # The window that refilled main.
+      main
     end
   end
 
@@ -427,7 +409,7 @@ module Layout
       state: out.to_h.slice(*STATE_FIELDS)
     }
     output[:focus] = out.to_focus if out.to_focus
-    output[:stacks] = [{windows: out.main, active: input.stack_front(out.main, out.to_focus)}] if out.main.size > 1
+    output[:stacks] = [{windows: out.aux, active: out.to_raise || input.active_card(out.aux)}] if out.deck && out.aux.size > 1
     output[:target] = out.to_highlight if out.to_highlight
     output[:unmanaged] = out.floating.sort if out.floating.any?
 
@@ -438,7 +420,7 @@ module Layout
   def clamp_ratio(input, out)
     return if out.aux.empty?
 
-    low = input.min_column_width(out.main) / input.inner
+    low = input.min_column_width([out.main]) / input.inner
     high = 1 - (input.min_column_width(out.aux) / input.inner)
     out.ratio =
       if low > high
@@ -450,26 +432,24 @@ module Layout
     nil
   end
 
-  # Places every window: main's stack on the left, aux top to bottom on the right.
+  # Places every window: main on the left, aux top to bottom on the right.
   #
   # @return [Hash{Integer => Rect}] each window's frame, by id
   def frames(input, out)
+    return {} if out.main.nil?
+
     # The ratio in points: main's share of the width the columns split.
     main_width = (input.inner * out.ratio).round
-    main_frame =
-      if out.aux.any?
-        input.content.with(width: main_width)
-      elsif out.main.size == 1
-        input.usable # A lone window fills the usable area, with no gap.
-      else
-        input.content
-      end
+    # A lone window fills the usable area, with no gap.
+    main_frame = out.aux.any? ? input.content.with(width: main_width) : input.usable
 
-    frames = out.main.to_h { [it, main_frame] }
+    frames = {out.main => main_frame}
+    # The aux column; each deck card fills it.
+    aux_column = input.content.with(x: input.content.x + main_width + input.gap, width: input.inner - main_width)
     out.aux.each_with_index do |id, at|
       height = input.aux_height(out.aux.size)
       y = input.content.y + (at * (height + input.gap))
-      frames[id] = Rect.new(x: input.content.x + main_width + input.gap, y:, width: input.inner - main_width, height:)
+      frames[id] = out.deck ? aux_column : aux_column.with(y:, height:)
     end
 
     frames

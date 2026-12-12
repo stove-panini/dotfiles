@@ -16,7 +16,7 @@ rcmd - k : @focus("--up")
 rcmd - l : @focus("--right")
 rcmd - tab : @focus("")
 
-# ==== TILING (main-stacked.rb commands) ====
+# ==== TILING (main-aux.rb commands) ====
 rcmd - return : @tile("cmd swap")
 rcmd - f : mimi action fullscreen_window
 rcmd + shift - f : @tile("cmd togglefloat")
@@ -25,12 +25,9 @@ rcmd - $minus : @tile("cmd ratio -0.05")
 rcmd + shift - $equal : @tile("cmd ratio reset")
 rcmd - r : @tile("relayout")
 rcmd + shift - r : mimi services restart
-rcmd - s : @tile("cmd stack")
-rcmd - u : @tile("cmd unstack")
+rcmd - s : @tile("cmd toggledeck")
 rcmd - n : @tile("cmd stack_next")
 rcmd - p : @tile("cmd stack_prev")
-rcmd + shift - h : @tile("cmd stack")
-rcmd + shift - l : @tile("cmd unstack")
 rcmd + shift - j : @tile("cmd move down")
 rcmd + shift - k : @tile("cmd move up")
 
