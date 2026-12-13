@@ -18,8 +18,8 @@ rcmd - tab : @focus("")
 
 # ==== TILING (main-aux.rb commands) ====
 rcmd - return : @tile("cmd swap")
-rcmd - f : mimi action fullscreen_window
-rcmd + shift - f : @tile("cmd togglefloat")
+rcmd - f : skhd -k "fn - f" # macOS's native "toggle full screen"
+rcmd - o : @tile("cmd togglefloat")
 rcmd - $equal : @tile("cmd ratio +0.05")
 rcmd - $minus : @tile("cmd ratio -0.05")
 rcmd + shift - $equal : @tile("cmd ratio reset")
