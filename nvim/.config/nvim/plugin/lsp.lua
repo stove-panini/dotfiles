@@ -2,14 +2,25 @@
 local servers = {
 	ansiblels = {},
 	--awk_ls = {},
+	-- basedpyright checks types and navigates; ruff lints and formats
+	basedpyright = {
+		settings = {
+			basedpyright = {
+				-- same checks as plain pyright
+				analysis = { typeCheckingMode = "standard" },
+				-- ruff already sorts imports
+				disableOrganizeImports = true,
+			},
+		},
+	},
 	bashls = {},
 	gopls = {},
 	lua_ls = {},
-	pylsp = {},
 	-- standardrb lints and formats Ruby; ruby_lsp only navigates
 	ruby_lsp = {
 		init_options = { formatter = "none", linters = {} },
 	},
+	ruff = {},
 	rust_analyzer = {},
 	standardrb = {},
 	terraformls = {},

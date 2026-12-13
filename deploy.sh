@@ -16,7 +16,6 @@ npm_pkgs=(
 
 uv_tools=(
     'ansible-core --with-executables-from ansible-lint --with boto3'
-    'black'
 )
 
 ruby_gems=(

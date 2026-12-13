@@ -15,8 +15,7 @@ Each top-level directory is a [GNU Stow](https://www.gnu.org/software/stow/) pac
 | `ghostty/` | Ghostty terminal config                                                          |
 | `mimi/`    | mimi window manager config and tiling layouts                                    |
 | `misc/`    | `.gitconfig`, `.gitignore_global`, `.shellcheckrc`, `.gemrc`, `.crawlrc` (Dungeon Crawl) |
-| `nvim/`    | Neovim config                                                                    |
-| `skhd/`    | skhd.zig hotkeys (mostly mimi actions)                                           |
+| `nvim/`    | Neovim config                                                                    || `skhd/`    | skhd.zig hotkeys (mostly mimi actions)                                           |
 
 The `deploy.sh` script places the configs and installs packages: `brew bundle` for everything in the [Brewfile](Brewfile), then `npm` (language servers), `uv tool` (Python tools), and `gem`. Run it from the repo root. Everything can be quickly upgraded by running `./deploy.sh upgrade`.
 
@@ -40,7 +39,7 @@ A newline is inserted every 10 positions, so `[0]=user [1]=host [2]=path [10]=ic
 Plugins are managed with [vim-plug](https://github.com/junegunn/vim-plug). `deploy.sh` downloads it and runs `:PlugInstall`. The plugin list is in `init.lua`, and each plugin's settings are in `plugin/plugin-*.lua`.
 
 - `plugin/lsp.lua` enables the language servers. They are installed by the Brewfile and the `npm_pkgs` list in `deploy.sh`.
-- `plugin/plugin-conform.lua` formats on save with stylua or black, falling back to the language server.
+- `plugin/plugin-conform.lua` formats on save with stylua, ruff or standardrb, falling back to the language server.
 - `ftdetect/user.lua` maps path patterns to filetypes.
 - `after/ftplugin/<filetype>.lua` holds per-filetype settings such as indentation.
 
