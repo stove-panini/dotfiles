@@ -77,12 +77,7 @@ Output = Struct.new(*STATE_FIELDS, :to_focus, :to_highlight, :to_raise)
 # @attr_reader content [Rect] the usable area minus the gap at each edge
 # @attr_reader was [State] last pass's state, with replaced tab ids updated
 # @attr_reader base_ratio [Float] the ratio from the script arguments, for `ratio reset`
-Input = Data.define(
-  # General
-  :event, :kind, :command, :args, :by_id, :focused, :gap, :usable, :content,
-  # This layout (main-aux)
-  :was, :base_ratio
-) do
+Input = Data.define(:event, :kind, :command, :args, :by_id, :focused, :gap, :usable, :content, :was, :base_ratio) do
   # Builds the input from one display's parsed JSON.
   #
   # @param options [Hash{Symbol => Float}] the script arguments, as Runner.parse returns them
@@ -277,6 +272,8 @@ module Layout
   end
 
   # Floats a tiled window, or tiles a floating one to the bottom of aux (`togglefloat`).
+  #
+  # @return [Integer] the toggled window; focusing it keeps it in front of the retiled windows
   def toggle_float(id, out)
     if out.floating.include?(id)
       out.floating.delete(id)
@@ -293,7 +290,7 @@ module Layout
       out.main = out.aux.shift if out.main == id
     end
 
-    nil
+    id
   end
 
   # Shows aux as a deck of cards, or as a column again (`toggledeck`).
