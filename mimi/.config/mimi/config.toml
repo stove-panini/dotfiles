@@ -51,10 +51,9 @@ gap = 10
 # space = 3
 # layout = "~/.config/mimi/tiling/main-aux.rb ratio=0.6 right=400"
 
-# Off: Mission Control reports thumbnail frames, which leads to unexpected animations
 [tiling.animation]
-enabled = false
-duration_ms = 25
+enabled = true
+duration_ms = 100
 easing = "ease-out"
 
 # Drop preview while dragging a tiled window.
@@ -89,9 +88,6 @@ bundle_id = "com.apple.ActivityMonitor"
 manage = false
 [[tiling.rules]]
 bundle_id = "com.apple.calculator"
-manage = false
-[[tiling.rules]]
-bundle_id = "com.apple.Preview"
 manage = false
 # Safari's untitled video fullscreen window
 [[tiling.rules]]

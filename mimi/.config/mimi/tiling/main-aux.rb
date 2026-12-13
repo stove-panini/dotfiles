@@ -356,7 +356,7 @@ module Layout
   def resize(input, out)
     return unless input.frame_change_ok?(out.aux)
 
-    id = input.event.fetch(:windows, []).find { out.main.include?(it) || out.aux.include?(it) }
+    id = input.event.fetch(:windows, []).find { out.main == it || out.aux.include?(it) }
     return if id.nil?
 
     # A main window's width is main's share; an aux window's width leaves main the rest.
