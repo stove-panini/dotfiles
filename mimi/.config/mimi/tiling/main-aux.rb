@@ -402,7 +402,7 @@ module Layout
     out.focused = out.to_focus || input.focused
 
     output = {
-      frames: frames(input, out).map { |id, frame| {number: id, frame: frame.to_points} },
+      frames: place(input, out).map { |id, frame| {number: id, frame: frame.to_points} },
       state: out.to_h.slice(*STATE_FIELDS)
     }
     output[:focus] = out.to_focus if out.to_focus
@@ -432,7 +432,7 @@ module Layout
   # Places every window: main on the left, aux top to bottom on the right.
   #
   # @return [Hash{Integer => Rect}] each window's frame, by id
-  def frames(input, out)
+  def place(input, out)
     return {} if out.main.nil?
 
     # The ratio in points: main's share of the width the columns split.
