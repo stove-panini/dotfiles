@@ -11,11 +11,12 @@ Each top-level directory is a [GNU Stow](https://www.gnu.org/software/stow/) pac
 | Package    | Contents                                                                         |
 |------------|----------------------------------------------------------------------------------|
 | `bash/`    | `.bash_profile`, `.bashrc`, and the `.bashrc.d/` drop-ins (aliases, options, prompt) |
-| `claude/`  | Claude Code `CLAUDE.md` and subagents, stowed into `~/.claude-personal` and `~/.claude-work` |
+| `claude/`  | Claude Code `CLAUDE.md`, subagents and language rules, stowed into `~/.claude-personal` and `~/.claude-work` |
 | `ghostty/` | Ghostty terminal config                                                          |
 | `mimi/`    | mimi window manager config and tiling layouts                                    |
 | `misc/`    | `.gitconfig`, `.gitignore_global`, `.shellcheckrc`, `.gemrc`, `.crawlrc` (Dungeon Crawl) |
-| `nvim/`    | Neovim config                                                                    || `skhd/`    | skhd.zig hotkeys (mostly mimi actions)                                           |
+| `nvim/`    | Neovim config                                                                    |
+| `skhd/`    | skhd.zig hotkeys (mostly mimi actions)                                           |
 
 The `deploy.sh` script places the configs and installs packages: `brew bundle` for everything in the [Brewfile](Brewfile), then `npm` (language servers), `uv tool` (Python tools), and `gem`. Run it from the repo root. Everything can be quickly upgraded by running `./deploy.sh upgrade`.
 

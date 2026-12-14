@@ -1,7 +1,6 @@
 # main-aux
 
-A mimi tiling layout: one **main** window on the left, and **aux** on the
-right as a column or as a deck of cards.
+A mimi tiling layout: one **main** window on the left, and **aux** on the right as a column or as a deck of cards.
 
 ```
 ┌────────────────────────┬───────────────┐
@@ -44,11 +43,8 @@ The deck needs the stackbar. Arguments are `name=value` pairs:
 | `ratio +0.05`, `ratio -0.05`, `ratio reset` | Widens, narrows or resets main. |
 | `togglefloat` | Floats the focused window, or tiles it at the bottom of aux. |
 
-New windows join the bottom of aux. When main closes or floats, the first aux
-window takes its place.
+New windows join the bottom of aux. When main closes or floats, the first aux window takes its place.
 
 ## Mouse
 
-With `tiling.relayout_on_drag`: drag the column edge to set the ratio, drag a
-window across the edge to swap it with main or the aux window it lands on, or
-drag within the aux column to reorder it.
+With `tiling.relayout_on_drag`: drag the column edge to set the ratio, drag a window across the edge to swap it with main or the aux window it lands on, or drag within the aux column to reorder it.
