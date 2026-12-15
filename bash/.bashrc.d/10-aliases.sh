@@ -20,7 +20,7 @@ alias gp='git pull'
 alias gP='git push'
 
 alias claude='CLAUDE_CONFIG_DIR=~/.claude-personal claude'
-alias claude-work='CLAUDE_CONFIG_DIR=~/.claude-work caveman claude'
+alias claude-work='CLAUDE_CONFIG_DIR=~/.claude-work claude'
 
 gr() {
     # Change to the root of the current git repo
