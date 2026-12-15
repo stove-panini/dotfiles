@@ -47,7 +47,7 @@ gH() (
 
     # grep -x compares whole lines; branches merely containing "main" are kept
     readarray -t branches < <(
-        git branch --merged --format='%(refname:short)' \
+        git branch --merged "$main_branch" --format='%(refname:short)' \
             | grep -vxF "$main_branch"
     )
 
