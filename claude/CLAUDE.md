@@ -72,6 +72,7 @@ Keep values and behavior readable at the use site.
 
 - American spelling in everything new (comments, docs, commits, names mirroring upstream); keep existing British identifiers.
 - Markdown: no hard line breaks inside a paragraph or list item; the editor reflows long lines.
+- Style guides and rule files: only what Claude needs for context. Add an example only when the rule is unclear without one.
 
 ## Markdown diagrams
 
