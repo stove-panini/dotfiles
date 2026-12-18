@@ -20,3 +20,10 @@ Overrides CLAUDE.md for Bash.
   ```
 
 - Use Bash's `[[ ]]` for tests, not POSIX `[ ]`
+
+- A variable inside a larger string uses `${}`; a plain variable reference can omit the braces:
+
+  ```bash
+  echo "${host_dir}/dbdata"
+  echo "$host_dir"
+  ```
