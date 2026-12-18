@@ -8,6 +8,8 @@ set -euo pipefail
 # Package lists (brew packages are in the Brewfile)
 npm_pkgs=(
     @ansible/ansible-language-server
+    @caveman-ai/cli
+    awk-language-server
     bash-language-server
     vim-language-server
     yaml-language-server
@@ -30,8 +32,8 @@ if [[ ${1:-} == upgrade || ${1:-} == update ]]; then
     brew upgrade
     uv tool upgrade --all
 
-    if ! npm outdated --global; then
-        npm update --global
+    if ! npm outdated --global "${npm_pkgs[@]}"; then
+        npm update --global "${npm_pkgs[@]}"
     else
         echo "All npm packages up to date"
     fi
