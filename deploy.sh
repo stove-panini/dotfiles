@@ -8,7 +8,6 @@ set -euo pipefail
 # Package lists (brew packages are in the Brewfile)
 npm_pkgs=(
     @ansible/ansible-language-server
-    @caveman-ai/cli
     awk-language-server
     bash-language-server
     vim-language-server
