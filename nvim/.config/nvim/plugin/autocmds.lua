@@ -34,3 +34,21 @@ for _, config in ipairs(augroup_terminal_commands) do
 		callback = config.callback,
 	})
 end
+
+-- Project root: cd to the nearest directory with .git above a file buffer
+AutoCmd("BufEnter", {
+	group = AuGroup("rooter", { clear = true }),
+	pattern = "*",
+	callback = function(args)
+		if vim.bo[args.buf].buftype ~= "" then
+			return
+		end
+
+		local root = vim.fs.root(args.buf, ".git")
+		if not root then
+			return
+		end
+
+		vim.fn.chdir(root)
+	end,
+})

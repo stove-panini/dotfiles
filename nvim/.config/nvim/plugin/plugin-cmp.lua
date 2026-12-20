@@ -3,7 +3,7 @@ local cmp = require("cmp")
 cmp.setup({
 	snippet = {
 		expand = function(args)
-			vim.fn["vsnip#anonymous"](args.body)
+			vim.snippet.expand(args.body)
 		end,
 	},
 
@@ -22,7 +22,6 @@ cmp.setup({
 
 	sources = cmp.config.sources({
 		{ name = "nvim_lsp" },
-		{ name = "vsnip" },
 		{ name = "path" },
 	}, {
 		{ name = "buffer" },

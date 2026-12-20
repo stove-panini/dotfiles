@@ -85,13 +85,8 @@ for dir in "$HOME/.claude-personal" "$HOME/.claude-work"; do
     stow --restow -t "$dir" claude
 done
 
-# Fetch vim-plug once, then install the plugins listed in init.lua
-plug="${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site/autoload/plug.vim"
-if [[ ! -f $plug ]]; then
-    curl -fLo "$plug" --create-dirs \
-        https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim
-fi
-nvim --headless +'PlugInstall --sync' +qa
+# vim.pack installs missing plugins at nvim-pack-lock.json's revisions
+nvim --headless +qa
 
 # 3. User packages
 # =============================================================================

@@ -6,7 +6,7 @@ AutoCmd("FileType", {
 	end,
 })
 
--- Start at project root (w/ vim-rooter)
+-- Start at project root (the cwd; see autocmds.lua)
 Map("n", "<leader>o", Cmd.Files)
 
 -- Start in current directory

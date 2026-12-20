@@ -41,24 +41,24 @@ Map("t", "<C-Esc>", "<C-\\><C-n>")
 -- Linter messages
 Map("n", "<Tab>", vim.diagnostic.open_float)
 Map("n", "<leader>l", vim.diagnostic.setloclist)
-Map("n", "[d", function()
-	vim.diagnostic.jump({ count = -1, float = true })
-end)
-Map("n", "]d", function()
-	vim.diagnostic.jump({ count = 1, float = true })
-end)
+-- [d and ]d (built in) show the diagnostic they land on
+vim.diagnostic.config({
+	jump = {
+		on_jump = function(diagnostic, bufnr)
+			if not diagnostic then
+				return
+			end
+			vim.diagnostic.open_float({ bufnr = bufnr, scope = "cursor", focus = false })
+		end,
+	},
+})
 
--- Only map LSP keybinds when a language server is available
+-- LSP keybinds missing from nvim's built-in gr* set (grr, gri, grt, grn, ...)
 vim.api.nvim_create_autocmd("LspAttach", {
 	pattern = "*",
 	callback = function()
-		Map("n", "gd", Lsp.buf.definition, { buffer = true })
-		Map("n", "gD", Lsp.buf.declaration, { buffer = true })
-		Map("n", "gi", Lsp.buf.implementation, { buffer = true })
-		Map("n", "gt", Lsp.buf.type_definition, { buffer = true })
-		Map("n", "gr", Lsp.buf.references, { buffer = true })
-		Map("n", "K", Lsp.buf.hover, { buffer = true })
-		Map("n", "<C-n>", Lsp.buf.rename, { buffer = true })
-		Map("n", "<C-f>", Lsp.buf.format, { buffer = true })
+		Map("n", "grd", Lsp.buf.definition, { buffer = true })
+		Map("n", "grD", Lsp.buf.declaration, { buffer = true })
+		Map("n", "grf", Lsp.buf.format, { buffer = true })
 	end,
 })

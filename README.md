@@ -37,7 +37,7 @@ The order of the blocks are set with numerical keys (`[0]=user`, `[1]=host`, etc
 A newline is inserted every 10 positions, so `[0]=user [1]=host [2]=path [10]=icon` would put user, host, and path on the first line and icon ($) on the second.
 
 ### Neovim
-Plugins are managed with [vim-plug](https://github.com/junegunn/vim-plug). `deploy.sh` downloads it and runs `:PlugInstall`. The plugin list is in `init.lua`, and each plugin's settings are in `plugin/plugin-*.lua`.
+Plugins are managed with Neovim's built-in `vim.pack`. The plugin list is in `init.lua`, each plugin's settings are in `plugin/plugin-*.lua`, and `nvim-pack-lock.json` pins their revisions. Missing plugins install on startup; `deploy.sh` runs a headless `nvim` to do it. Update with `:packupdate` (`:w` to accept), and remove a plugin by deleting its line, restarting, and running `:packdel <name>`.
 
 - `plugin/lsp.lua` enables the language servers. They are installed by the Brewfile and the `npm_pkgs` list in `deploy.sh`.
 - `plugin/plugin-conform.lua` formats on save with stylua, ruff or standardrb, falling back to the language server.
