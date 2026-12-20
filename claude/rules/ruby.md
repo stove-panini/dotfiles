@@ -27,4 +27,4 @@ Builds on CLAUDE.md Indirection, Structure, Naming and Comments.
 - Blank line after `end`, unless the next line is `end`/`else`/`elsif`/`when`/`rescue`/`ensure` or continues the enclosing expression.
 - `it` only in one-line blocks.
 - Script header: what it is, what it needs, usage. The rest goes in a README.
-- StandardRB unconfigured. To drop a cop, `ignore:` it in `.standard.yml` with a comment saying why.
+- StandardRB unconfigured. To drop a cop, `ignore:` it in `.standard.yml` with a comment saying why. A size/complexity cop that would force a split gets dropped, not obeyed or tuned to fit one file.
