@@ -11,7 +11,7 @@ StandardRB + YARD, plus these choices; overrides CLAUDE.md for Ruby. Push back w
 
 Builds on CLAUDE.md Indirection, Structure, Naming and Comments.
 
-- **Small methods.** Extract only when the name says what the code can't. Norm: Rubyists extract freely; deliberate.
+- **Readable over terse.** At most three chained blocks on a line; a longer chain goes one call per line, or names its intermediate values. Extract a method only when its name says what the code can't. Norm: Rubyists chain and extract freely; deliberate.
 - **Types.** `Data` read-only, `Struct` writable. `.freeze` where input is transformed and stored, so read-only holds all the way down. Norm: deep freezing is uncommon; deliberate.
 - **Names.**
   - Never name a local after a method on `self`: a typo or missing assignment silently calls the method (in a class method, bare `name` is `Module#name`).
