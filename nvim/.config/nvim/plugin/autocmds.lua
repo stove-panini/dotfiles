@@ -43,6 +43,9 @@ AutoCmd("BufEnter", {
 		if vim.bo[args.buf].buftype ~= "" then
 			return
 		end
+		if vim.api.nvim_buf_get_name(args.buf) == "" then
+			return
+		end
 
 		local root = vim.fs.root(args.buf, ".git")
 		if not root then
