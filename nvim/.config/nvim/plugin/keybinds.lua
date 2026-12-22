@@ -41,8 +41,10 @@ Map("t", "<C-Esc>", "<C-\\><C-n>")
 -- Linter messages
 Map("n", "<Tab>", vim.diagnostic.open_float)
 Map("n", "<leader>l", vim.diagnostic.setloclist)
--- [d and ]d (built in) show the diagnostic they land on
+-- Show the message inline for the cursor's line only.
+-- [d and ]d (built in) show the diagnostic they land on.
 vim.diagnostic.config({
+	virtual_text = { current_line = true },
 	jump = {
 		on_jump = function(diagnostic, bufnr)
 			if not diagnostic then
@@ -59,6 +61,10 @@ vim.api.nvim_create_autocmd("LspAttach", {
 	callback = function()
 		Map("n", "grd", Lsp.buf.definition, { buffer = true })
 		Map("n", "grD", Lsp.buf.declaration, { buffer = true })
-		Map("n", "grf", Lsp.buf.format, { buffer = true })
+		-- Same formatters as format-on-save (plugin-conform.lua)
+		Map("n", "grf", require("conform").format, { buffer = true })
+		Map("n", "grc", Lsp.buf.incoming_calls, { buffer = true })
+		Map("n", "grC", Lsp.buf.outgoing_calls, { buffer = true })
+		Map("n", "grs", Lsp.buf.workspace_symbol, { buffer = true })
 	end,
 })

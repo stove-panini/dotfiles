@@ -9,7 +9,6 @@ require("conform").setup({
 	-- A function, so the formatting can be followed by a callback
 	format_on_save = function(bufnr)
 		local options = {
-			lsp_format = "last",
 			timeout_ms = 2000,
 		}
 
@@ -23,7 +22,9 @@ require("conform").setup({
 		return options, refresh_tokens
 	end,
 
+	-- Using "last" rather than "fallback" since the "*" formatters would take
+	-- precendence over the lang-specific formatters.
 	default_format_opts = {
-		lsp_format = "fallback",
+		lsp_format = "last",
 	},
 })

@@ -9,7 +9,8 @@ require("lualine").setup({
 		lualine_a = { "mode" },
 		lualine_b = { "branch", "diff", "diagnostics" },
 		lualine_c = { "filename" },
-		lualine_x = { "encoding", "fileformat", "filetype" },
+		-- lsp_status: attached servers, with a spinner while they work
+		lualine_x = { { "lsp_status", symbols = { done = "" } }, "fileformat", "filetype" },
 		lualine_y = { "progress" },
 		--lualine_z = { "location" },
 		lualine_z = {

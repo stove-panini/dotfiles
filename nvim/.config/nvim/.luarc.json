@@ -3,5 +3,8 @@
   "runtime.version": "LuaJIT",
   "runtime.path": ["lua/?.lua", "lua/?/init.lua"],
   "workspace.checkThirdParty": false,
-  "workspace.library": ["${env:VIMRUNTIME}"]
+  "workspace.library": [
+    "${env:VIMRUNTIME}",
+    "/opt/homebrew/share/nvim/runtime"
+  ]
 }

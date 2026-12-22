@@ -41,7 +41,10 @@ Opt.ignorecase = true
 Opt.smartcase = true
 
 -- All registers use system clipboard
-Opt.clipboard:append({ "unnamedplus" })
+Opt.clipboard:append("unnamedplus")
+
+-- Border on floating windows (LSP hover, signature help, diagnostics)
+Opt.winborder = "rounded"
 
 -- Direction of new splits
 Opt.splitbelow = true --split/new
