@@ -72,6 +72,7 @@ if type fzf &>/dev/null; then
     export FZF_ALT_C_COMMAND="fd --type d $fd_opts $fd_excludes"
     export FZF_ALT_C_OPTS="--preview 'tree -C {}'"
     export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
+    export FZF_DEFAULT_OPTS="--bind alt-a:select-all,alt-d:deselect-all"
 
     unset fd_opts fd_excludes
 fi

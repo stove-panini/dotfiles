@@ -20,6 +20,7 @@ vim.pack.add({
 	gh("tpope/vim-repeat"), -- plugin-aware "."
 	gh("tpope/vim-rsi"), -- readline keybinds for insert and command mode
 	gh("tpope/vim-surround"), -- add surroundings in pairs (), {}. "", etc.
+	gh("tpope/vim-unimpaired"), -- paired [ and ] maps, e.g. ]e/[e move lines
 
 	-- lsp configs & completion engine & sources
 	gh("neovim/nvim-lspconfig"), -- default configs for various language servers

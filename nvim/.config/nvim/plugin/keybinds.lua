@@ -2,30 +2,8 @@
 Map("n", "<Space>", "<nop>")
 G.mapleader = " "
 
--- Split control
-Map("n", "<C-w>n", Cmd.new)
-Map("n", "<C-w>v", Cmd.vnew)
-Map("n", "<C-w>N", Cmd.split)
-Map("n", "<C-w>V", Cmd.vsplit)
-
--- Tab control
-Map("n", "tc", Cmd.tabnew)
-Map("n", "tn", Cmd.tabnext)
-Map("n", "tN", Cmd.tabprev)
-
--- Moving lines
--- ref: https://vim.fandom.com/wiki/Moving_lines_up_or_down#Mappings_to_move_lines
-Map("n", "<A-j>", ":m .+1<CR>==")
-Map("n", "<A-k>", ":m .-2<CR>==")
-
--- Clear search results with Enter
-Map("n", "<leader><CR>", Cmd.nohlsearch)
-
--- Reload nvim config
-Map("n", "<leader><C-r>", function()
-	Cmd.source(vim.env.MYVIMRC)
-	print("Reloaded " .. vim.env.MYVIMRC)
-end)
+-- New tab, next to the built-in <C-w>gt, <C-w>gT and <C-w>gf
+Map("n", "<C-w>gn", Cmd.tabnew)
 
 -- Open terminal in a split
 Map("n", "<leader>t", function()
@@ -35,14 +13,29 @@ Map("n", "<leader>T", function()
 	Cmd.new("term://%:p:h//bash")
 end)
 
--- Return to normal mode in terminal with Ctrl+Esc
-Map("t", "<C-Esc>", "<C-\\><C-n>")
+-- Return to normal mode in terminal with Esc twice
+Map("t", "<Esc><Esc>", "<C-\\><C-n>")
+
+-- Reload config: init.lua, then plugin/*.lua (init.lua alone skips them).
+-- Removed maps and options stay until restart.
+Map("n", "<leader><C-r>", function()
+	Cmd.source(vim.env.MYVIMRC)
+	local config = vim.fn.stdpath("config")
+	for _, file in ipairs(vim.fn.glob(config .. "/plugin/*.lua", false, true)) do
+		Cmd.source(file)
+	end
+	-- Opt (:set) also overwrote this buffer's ftplugin values: rerun them
+	vim.bo.filetype = vim.bo.filetype
+	print("Reloaded " .. config)
+end)
 
 -- Linter messages
-Map("n", "<Tab>", vim.diagnostic.open_float)
+-- l/c like :l*/:c*: this buffer's to the loclist, all to quickfix
 Map("n", "<leader>l", vim.diagnostic.setloclist)
--- Show the message inline for the cursor's line only.
--- [d and ]d (built in) show the diagnostic they land on.
+Map("n", "<leader>c", vim.diagnostic.setqflist)
+-- Show the message inline
+-- [d and ]d (built in) show the diagnostic they land on
+-- <C-w>d (built in) opens the float
 vim.diagnostic.config({
 	virtual_text = { current_line = true },
 	jump = {
@@ -55,16 +48,29 @@ vim.diagnostic.config({
 	},
 })
 
+-- fzf's ctrl-x/v/t in quickfix and loclist windows, built on the built-in
+-- <C-w><CR> (open the entry in a new split)
+AutoCmd("FileType", {
+	group = AuGroup("quickfix_keybinds", { clear = true }),
+	pattern = "qf",
+	callback = function(args)
+		Map("n", "<C-x>", "<C-w><CR>", { buffer = args.buf })
+		Map("n", "<C-v>", "<C-w><CR><C-w>L", { buffer = args.buf })
+		Map("n", "<C-t>", "<C-w><CR><C-w>T", { buffer = args.buf })
+	end,
+})
+
 -- LSP keybinds missing from nvim's built-in gr* set (grr, gri, grt, grn, ...)
-vim.api.nvim_create_autocmd("LspAttach", {
+AutoCmd("LspAttach", {
+	group = AuGroup("lsp_keybinds", { clear = true }),
 	pattern = "*",
-	callback = function()
-		Map("n", "grd", Lsp.buf.definition, { buffer = true })
-		Map("n", "grD", Lsp.buf.declaration, { buffer = true })
+	callback = function(args)
+		Map("n", "grd", Lsp.buf.definition, { buffer = args.buf })
+		Map("n", "grD", Lsp.buf.declaration, { buffer = args.buf })
 		-- Same formatters as format-on-save (plugin-conform.lua)
-		Map("n", "grf", require("conform").format, { buffer = true })
-		Map("n", "grc", Lsp.buf.incoming_calls, { buffer = true })
-		Map("n", "grC", Lsp.buf.outgoing_calls, { buffer = true })
-		Map("n", "grs", Lsp.buf.workspace_symbol, { buffer = true })
+		Map("n", "grf", require("conform").format, { buffer = args.buf })
+		Map("n", "grc", Lsp.buf.incoming_calls, { buffer = args.buf })
+		Map("n", "grC", Lsp.buf.outgoing_calls, { buffer = args.buf })
+		Map("n", "grs", Lsp.buf.workspace_symbol, { buffer = args.buf })
 	end,
 })

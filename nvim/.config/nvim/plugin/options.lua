@@ -40,8 +40,14 @@ G.is_bash = 1
 Opt.ignorecase = true
 Opt.smartcase = true
 
+-- :grep respects .gitignore and uses smart case, like fzf's :Rg
+Opt.grepprg = "rg --vimgrep --smart-case"
+
 -- All registers use system clipboard
 Opt.clipboard:append("unnamedplus")
+
+-- CursorHold after 250ms
+Opt.updatetime = 250
 
 -- Border on floating windows (LSP hover, signature help, diagnostics)
 Opt.winborder = "rounded"

@@ -1,8 +1,10 @@
 -- Allow fzf window to be closed with Esc
+-- nowait: don't wait to see if it's the global <Esc><Esc>
 AutoCmd("FileType", {
+	group = AuGroup("fzf_esc", { clear = true }),
 	pattern = "fzf",
 	callback = function()
-		vim.keymap.set("t", "<ESC>", "<C-c>", { buffer = true })
+		vim.keymap.set("t", "<Esc>", "<C-c>", { buffer = true, nowait = true })
 	end,
 })
 
@@ -15,9 +17,12 @@ Map("n", "<leader>O", function()
 end)
 
 -- Start in ~/Projects
-Map("n", "<leader><A-o>", function()
+Map("n", "<leader>p", function()
 	Cmd.Files(vim.fn.expand("~/Projects"))
 end)
+
+-- Loaded buffers
+Map("n", "<leader>b", Cmd.Buffers)
 
 -- Ripgrep
 Map("n", "<leader>f", Cmd.Rg)
