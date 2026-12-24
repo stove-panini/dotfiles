@@ -1,0 +1,49 @@
+# A less-overwhelming eza colorscheme
+
+.plain: &plain { foreground: Default, is_bold: false, is_underline: false }
+
+date: { foreground: White }
+
+file_type:
+  image: { foreground: Purple, is_bold: false }
+  video: { foreground: Purple, is_bold: true }
+  music: { foreground: Cyan, is_bold: false }
+  lossless: { foreground: Cyan, is_bold: false }
+  compressed: { foreground: Red, is_bold: true }
+  temp: { foreground: Default, is_dimmed: true }
+  crypto: *plain
+  document: *plain
+  compiled: *plain
+  build: *plain
+  source: *plain
+
+perms:
+  attribute: { is_dimmed: true }
+  group_execute: *plain
+  group_read: *plain
+  group_write: *plain
+  other_execute: *plain
+  other_read: *plain
+  other_write: *plain
+  user_execute_file: *plain
+  user_execute_other: *plain
+  user_read: *plain
+  user_write: *plain
+
+size:
+  major: *plain
+  minor: *plain
+  number_byte: *plain
+  number_giga: *plain
+  number_huge: *plain
+  number_kilo: *plain
+  number_mega: *plain
+  unit_byte: *plain
+  unit_giga: *plain
+  unit_huge: *plain
+  unit_kilo: *plain
+  unit_mega: *plain
+
+users:
+  user_you: *plain
+  group_yours: *plain
