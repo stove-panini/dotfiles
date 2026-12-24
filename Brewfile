@@ -48,6 +48,7 @@ brew "k9s"
 brew "kubeseal"
 
 # Utils
+brew "eza"
 brew "ffmpeg"
 brew "lowdown"
 brew "nmap"

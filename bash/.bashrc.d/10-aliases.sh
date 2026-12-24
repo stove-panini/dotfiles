@@ -2,10 +2,11 @@ alias cp='cp -i'
 alias mv='mv -i'
 alias rm='rm -i'
 alias mkdir='mkdir -p'
-# BSD ls (macOS) colors output via CLICOLOR; it has no --color
-export CLICOLOR=1
-alias ls='ls -F'
-alias ll='ls -lh'
+
+# On macOS, eza defaults to ~/Library/Application Support/eza for theme.yml
+export EZA_CONFIG_DIR="${HOME}/.config/eza"
+alias ls='eza -F --group-directories-first'
+alias ll='ls -l --time-style=long-iso --git'
 alias la='ll -A'
 
 alias k='kubectl'
