@@ -1,6 +1,3 @@
--- Allow 24-bit color in the terminal
-Opt.termguicolors = true
-
 -- Hide default modeline
 Opt.showmode = false
 
@@ -53,8 +50,12 @@ Opt.updatetime = 250
 Opt.winborder = "rounded"
 
 -- Direction of new splits
-Opt.splitbelow = true --split/new
-Opt.splitright = true --vsplit/vnew
+-- (:split and :new go below, :vsplit and :vnew go right)
+Opt.splitbelow = true
+Opt.splitright = true
+
+-- Keep undo history across sessions
+Opt.undofile = true
 
 -- Disable netrw
 G.loaded_netrwPlugin = 1

@@ -1,10 +1,10 @@
 -- Allow fzf window to be closed with Esc
 -- nowait: don't wait to see if it's the global <Esc><Esc>
 AutoCmd("FileType", {
-	group = AuGroup("fzf_esc", { clear = true }),
+	group = "fzf_esc",
 	pattern = "fzf",
 	callback = function()
-		vim.keymap.set("t", "<Esc>", "<C-c>", { buffer = true, nowait = true })
+		Map("t", "<Esc>", "<C-c>", { buffer = true, nowait = true })
 	end,
 })
 

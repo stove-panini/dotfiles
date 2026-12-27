@@ -12,7 +12,6 @@ require("lualine").setup({
 		-- lsp_status: attached servers, with a spinner while they work
 		lualine_x = { { "lsp_status", symbols = { done = "" } }, "fileformat", "filetype" },
 		lualine_y = { "progress" },
-		--lualine_z = { "location" },
 		lualine_z = {
 			-- Display virtual column in the location bar so the value of tabstop counts
 			-- toward columns (otherwise, a tab always = one column no matter what)

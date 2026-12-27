@@ -38,5 +38,5 @@ vim.pack.add({
 Opt.runtimepath:append("/opt/homebrew/opt/fzf")
 -------------------------------------------------------------------------------
 
-vim.g.srcery_italic = 1
-vim.cmd("silent! colorscheme srcery")
+G.srcery_italic = 1
+Cmd("silent! colorscheme srcery")

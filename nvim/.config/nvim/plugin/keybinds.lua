@@ -26,7 +26,7 @@ Map("n", "<leader><C-r>", function()
 	end
 	-- Opt (:set) also overwrote this buffer's ftplugin values: rerun them
 	vim.bo.filetype = vim.bo.filetype
-	print("Reloaded " .. config)
+	vim.notify("Reloaded " .. config)
 end)
 
 -- Linter messages
@@ -51,7 +51,7 @@ vim.diagnostic.config({
 -- fzf's ctrl-x/v/t in quickfix and loclist windows, built on the built-in
 -- <C-w><CR> (open the entry in a new split)
 AutoCmd("FileType", {
-	group = AuGroup("quickfix_keybinds", { clear = true }),
+	group = "quickfix_keybinds",
 	pattern = "qf",
 	callback = function(args)
 		Map("n", "<C-x>", "<C-w><CR>", { buffer = args.buf })
@@ -62,8 +62,7 @@ AutoCmd("FileType", {
 
 -- LSP keybinds missing from nvim's built-in gr* set (grr, gri, grt, grn, ...)
 AutoCmd("LspAttach", {
-	group = AuGroup("lsp_keybinds", { clear = true }),
-	pattern = "*",
+	group = "lsp_keybinds",
 	callback = function(args)
 		Map("n", "grd", Lsp.buf.definition, { buffer = args.buf })
 		Map("n", "grD", Lsp.buf.declaration, { buffer = args.buf })

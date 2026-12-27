@@ -1,44 +1,33 @@
 -- Terminal
-local augroup_terminal = AuGroup("terminal", { clear = true })
+local augroup_terminal = AuGroup("terminal")
 
-local augroup_terminal_commands = {
-	{
-		event = { "TermOpen", "BufEnter" },
-		pattern = "term://*",
-		callback = function()
-			Cmd.startinsert()
-		end,
-	},
-	{
-		event = "TermOpen",
-		pattern = "*",
-		callback = function()
-			OptLocal.number = false
-			OptLocal.relativenumber = false
-			OptLocal.cursorline = false
-		end,
-	},
-	{
-		event = "TermClose",
-		pattern = "*",
-		callback = function()
-			Cmd("bdelete!")
-		end,
-	},
-}
+AutoCmd({ "TermOpen", "BufEnter" }, {
+	group = augroup_terminal,
+	pattern = "term://*",
+	callback = function()
+		Cmd.startinsert()
+	end,
+})
 
-for _, config in ipairs(augroup_terminal_commands) do
-	AutoCmd(config.event, {
-		group = augroup_terminal,
-		pattern = config.pattern,
-		callback = config.callback,
-	})
-end
+AutoCmd("TermOpen", {
+	group = augroup_terminal,
+	callback = function()
+		OptLocal.number = false
+		OptLocal.relativenumber = false
+		OptLocal.cursorline = false
+	end,
+})
+
+AutoCmd("TermClose", {
+	group = augroup_terminal,
+	callback = function()
+		Cmd("bdelete!")
+	end,
+})
 
 -- Project root: cd to the nearest directory with .git above a file buffer
 AutoCmd("BufEnter", {
-	group = AuGroup("rooter", { clear = true }),
-	pattern = "*",
+	group = "rooter",
 	callback = function(args)
 		if vim.bo[args.buf].buftype ~= "" then
 			return
@@ -57,7 +46,7 @@ AutoCmd("BufEnter", {
 })
 
 -- Pack helpers and nice things
-local augroup_pack = AuGroup("pack", { clear = true })
+local augroup_pack = AuGroup("pack")
 
 -- Build a list of updated plugins
 local updated_plugins = {}

@@ -1,7 +1,6 @@
 -- Language servers; conform formats on save (plugin-conform.lua)
 local servers = {
 	ansiblels = {},
-	--awk_ls = {},
 	-- basedpyright checks types and navigates; ruff lints and formats
 	basedpyright = {
 		settings = {
@@ -28,10 +27,10 @@ local servers = {
 	yamlls = {},
 }
 
--- Enable language servers w/ additional capabilities from cmp
-for server, config in pairs(servers) do
-	config["capabilities"] = require("cmp_nvim_lsp").default_capabilities()
+-- Additional capabilities from cmp, for every server
+Lsp.config("*", { capabilities = require("cmp_nvim_lsp").default_capabilities() })
 
+for server, config in pairs(servers) do
 	Lsp.config(server, config)
 	Lsp.enable(server)
 end

@@ -1,2 +1,2 @@
-OptLocal.sw = 4
-OptLocal.ts = 4
+OptLocal.shiftwidth = 4
+OptLocal.tabstop = 4

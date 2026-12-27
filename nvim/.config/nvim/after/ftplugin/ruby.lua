@@ -1,3 +1,3 @@
-OptLocal.sw = 2
-OptLocal.ts = 2
+OptLocal.shiftwidth = 2
+OptLocal.tabstop = 2
 OptLocal.colorcolumn = "121"

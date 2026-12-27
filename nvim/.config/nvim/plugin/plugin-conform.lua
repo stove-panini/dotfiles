@@ -1,6 +1,7 @@
 require("conform").setup({
 	formatters_by_ft = {
-		lua = { "stylua" },
+		-- lua_ls's formatter would re-align trailing comments after stylua
+		lua = { "stylua", lsp_format = "never" },
 		python = { "ruff_fix", "ruff_format" },
 		ruby = { "standardrb" },
 		["*"] = { "trim_whitespace", "trim_newlines" },
@@ -23,7 +24,7 @@ require("conform").setup({
 	end,
 
 	-- Using "last" rather than "fallback" since the "*" formatters would take
-	-- precendence over the lang-specific formatters.
+	-- precedence over the lang-specific formatters.
 	default_format_opts = {
 		lsp_format = "last",
 	},
