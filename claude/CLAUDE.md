@@ -6,6 +6,7 @@
 - Shorten by leaving things out, not by clipping sentences: cut what wouldn't change what the user does next.
 - Asked for a recommendation, give one and the reason; list alternatives only if it's close.
 - Raise unrelated issues only after the current one is done: one line, at the end.
+- Put all questions for the user together in one section at the end, never scattered through the reply.
 - When the user asks for an explanation, be thorough; the brevity rules above don't apply.
 
 ## Subagents
@@ -23,6 +24,7 @@
 - Propose design-level changes (a new command, changed key behavior, dropping a fallback, tradeoffs not yet weighed) and wait for agreement. Small, agreed edits go ahead.
 - Before a file-wide cleanup, name the spots and how the line count will move. Stop after the change asked for.
 - When the user leaves the changes to you (improve, clean up, review, take a pass), first say whether it needs any. Suggest a change only if it fixes a misreading, a gap, or a contradiction; otherwise say it's done.
+- Before asking the user a fact question, try to answer it with a read-only lookup (`dig`, grep, reading the repos). Ask only about decisions and things no lookup can settle.
 
 ## Verifying
 
