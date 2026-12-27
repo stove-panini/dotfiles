@@ -152,9 +152,6 @@ Input = Data.define(:event, :kind, :command, :args, :by_id, :focused, :gap, :usa
     ((aim - content.y) / pitch).floor.clamp(0, count - 1)
   end
 
-  # Checks whether a moved or resized window can change the layout: aux needs windows.
-  def frame_change_ok?(aux) = !aux.empty?
-
   # Finds a column's narrowest allowed width: MIN_WIDTH, or its widest window minimum if that's wider.
   #
   # @param ids [Array<Integer>] the column's windows, such as out.aux
@@ -223,6 +220,12 @@ module Layout
   # STAGE 2: COMMANDS
   # ===========================================================================
 
+  # Puts an aux window in main, and main where the aux window was.
+  def promote(id, out)
+    out.aux[out.aux.index(id)] = out.main
+    out.main = id
+  end
+
   # Trades a window with its partner: main with the top aux window or the deck's active card, or an aux window with
   # main (`swap`).
   #
@@ -232,12 +235,10 @@ module Layout
 
     if out.main == id
       partner = out.deck ? input.active_card(out.aux) : out.aux.first
-      out.aux[out.aux.index(partner)] = id
-      out.main = partner
+      promote(partner, out)
     else
       partner = out.main
-      out.aux[out.aux.index(id)] = partner
-      out.main = id
+      promote(id, out)
     end
 
     partner
@@ -268,7 +269,10 @@ module Layout
     return unless out.deck && out.aux.size > 1
 
     at = out.aux.index(input.active_card(out.aux))
-    out.to_raise = out.aux[(at + step) % out.aux.size]
+    card = out.aux[(at + step) % out.aux.size]
+    out.to_raise = card
+
+    card
   end
 
   # Floats a tiled window, or tiles a floating one to the bottom of aux (`togglefloat`).
@@ -319,7 +323,7 @@ module Layout
   #
   # @return [Hash, nil] the window a swap trades with, for mimi to highlight; a reorder marks none
   def drag(input, out)
-    return unless input.frame_change_ok?(out.aux)
+    return if out.aux.empty?
 
     # The first dragged tiled window; floating ones don't tile.
     id = input.event.fetch(:windows, []).find { out.main == it || out.aux.include?(it) }
@@ -342,11 +346,12 @@ module Layout
       partner = nil
     elsif from_aux
       # Aux to main: trade with main.
-      partner = swap(input, id, out)
+      partner = out.main
+      promote(id, out)
     else
       # Main to aux: trade with the aimed slot's window, or the deck's active card.
       partner = out.deck ? input.active_card(out.aux) : out.aux[input.aux_slot(frame.y, out.aux.size)]
-      swap(input, partner, out)
+      promote(partner, out)
     end
 
     {window: partner, action: "swap"} if partner
@@ -354,7 +359,7 @@ module Layout
 
   # Takes the ratio from a resized window's width.
   def resize(input, out)
-    return unless input.frame_change_ok?(out.aux)
+    return if out.aux.empty?
 
     id = input.event.fetch(:windows, []).find { out.main == it || out.aux.include?(it) }
     return if id.nil?
